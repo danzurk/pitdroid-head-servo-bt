@@ -2,6 +2,23 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/), versionamento [SemVer](https://semver.org/).
 
+## [2.1.2] : 2026-08-19
+
+Versão só de documentação. Nenhuma alteração de código funcional.
+
+### Adicionado
+- Nova pasta `docs/reference/` com material pré-GitHub que descreve o PitDroid **alvo completo** (não apenas a fatia de servos + BT que a série 1.x/2.x implementou):
+  - `hardware-pinout.md`: diagrama detalhado de conexões (servos, 2 fitas NeoPixel, DFPlayer Mini, alto-falante), cálculo de consumo, resolução de problemas.
+  - `wiring-ascii.txt`: mesma informação em ASCII, com mapeamento de botões do gamepad para áudio e estrutura do SD.
+  - `legacy/PitDroidExample_1.ino`: sketch autónomo das animações NeoPixel (fire ring, pulse, cor estática). Base para a v2.2.0.
+  - `legacy/PitDroid_Integrated.ino`: sketch integrado com FreeRTOS multi-core, LEDs, áudio prep. Não compila standalone (headers em falta); mantido como referência arquitectural.
+  - `legacy/PitDroid_Nano_LEDS_bottango.ino`: variante com BottangoCore em vez de Bluepad32. Preservado para contexto (partilha nome com o ficheiro histórico do repo mas é código diferente).
+  - `README.md` da pasta com contexto e notas técnicas.
+
+### Notas
+- Reconhecimento explícito: a v1.0.0 deste repo foi um subconjunto reduzido do protótipo pré-GitHub (só servos + BT). LEDs e áudio faziam parte do desenho original e regressam a partir da v2.2.0.
+- Conflito de pinos detectado nos docs originais: GPIO 7 aparece listado como reservado (SPI flash) e simultaneamente como pino de dados da segunda fita LED. Anotado em `docs/reference/README.md`.
+
 ## [2.1.1] : 2026-08-19
 
 ### Corrigido

@@ -1,0 +1,175 @@
+╔══════════════════════════════════════════════════════════════════════════════════╗
+║                           PITDROID ESP32 - DIAGRAMA DE CONEXÕES                  ║
+╚══════════════════════════════════════════════════════════════════════════════════╝
+
+                                    FONTE EXTERNA 5V/3A
+                                           │
+                    ┌──────────────────────┼──────────────────────┐
+                    │                      │                      │
+                    ▼                      ▼                      ▼
+            ┌───────────────┐      ┌───────────────┐      ┌───────────────┐
+            │ SERVO VERTICAL│      │SERVO HORIZONTAL│      │  FITAS LED    │
+            │   (Eixo Y)    │      │   (Eixo X)    │      │   NeoPixel    │
+            │               │      │               │      │               │
+            │ VCC ◄─────────┤      │ VCC ◄─────────┤      │ VCC ◄─────────┤
+            │ GND ◄─────────┼──────┤ GND ◄─────────┼──────┤ GND ◄─────────┼─┐
+            │ SIG ◄─────────┤      │ SIG ◄─────────┤      │ DIN ◄─────────┤ │
+            └───────────────┘      └───────────────┘      └───────────────┘ │
+                    │                      │                      │         │
+                    │                      │                      │         │
+                 GPIO23                 GPIO22               GPIO4 & GPIO7   │
+                    │                      │                      │         │
+                    └──────────────────────┼──────────────────────┘         │
+                                           │                                 │
+╔══════════════════════════════════════════════════════════════════════════════════╗
+║                                   ESP32 DEV KIT C                               ║
+║                                                                                  ║
+║  ┌─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┐ ║
+║  │ 3V3 │ EN  │ VP  │ VN  │ D34 │ D35 │ D32 │ D33 │ D25 │ D26 │ D27 │ D14 │ D12 │ ║
+║  └─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┘ ║
+║                                                                                  ║
+║                              ┌─────────────┐                                    ║
+║                              │    ESP32    │                                    ║
+║                              │    CHIP     │                                    ║
+║                              └─────────────┘                                    ║
+║                                                                                  ║
+║  ┌─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┬─────┐ ║
+║  │ GND │ D13 │ D9  │ D10 │ D11 │ VIN │ GND │ D23 │ D22 │ TX0 │ RX0 │ D21 │ D19 │ ║
+║  └─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┴─────┘ ║
+║                                           │     │     │                         ║
+║                                           │     │     │                         ║
+║                                          GND   D23   D22                        ║
+║                                           │     │     │                         ║
+╚═══════════════════════════════════════════┼═════┼═════┼═════════════════════════╝
+                                            │     │     │
+                                            │     │     └─── Servo Horizontal
+                                            │     └───────── Servo Vertical  
+                                            │
+                    ┌───────────────────────┼───────────────────────┐
+                    │                       │                       │
+                    ▼                       ▼                       ▼
+            ┌───────────────┐       ┌───────────────┐       ┌───────────────┐
+            │  FITA LED 1   │       │  FITA LED 2   │       │  DFPLAYER     │
+            │  (13 LEDs)    │       │   (1 LED)     │       │     MINI      │
+            │   Anel Olho   │       │  Centro Olho  │       │               │
+            │               │       │               │       │               │
+            │ DIN ◄─ GPIO4  │       │ DIN ◄─ GPIO7  │       │ RX ◄─[1kΩ]─ TX│ GPIO17
+            │ VCC ◄─ 5V     │       │ VCC ◄─ 5V     │       │ TX ────────── RX│ GPIO16
+            │ GND ◄─ GND    │       │ GND ◄─ GND    │       │ VCC ◄─ 3.3V   │
+            └───────────────┘       └───────────────┘       │ GND ◄─ GND    │
+                                                            └───────┬───────┘
+                                                                    │
+                                                            ┌───────▼───────┐
+                                                            │  ALTO-FALANTE │
+                                                            │     8Ω 1W     │
+                                                            │               │
+                                                            │ SPK1 ◄─ Pino6 │
+                                                            │ SPK2 ◄─ Pino8 │
+                                                            └───────────────┘
+
+╔══════════════════════════════════════════════════════════════════════════════════╗
+║                              MAPEAMENTO DE PINOS                                ║
+╠══════════════════════════════════════════════════════════════════════════════════╣
+║  GPIO 23  │ Servo Vertical (Eixo Y)     │ PWM Signal                           ║
+║  GPIO 22  │ Servo Horizontal (Eixo X)   │ PWM Signal                           ║
+║  GPIO 4   │ Fita LED 1 (Anel)          │ NeoPixel Data - 13 LEDs              ║
+║  GPIO 7   │ Fita LED 2 (Centro)        │ NeoPixel Data - 1 LED                ║
+║  GPIO 17  │ DFPlayer RX                 │ UART2 TX (com resistor 1kΩ)         ║
+║  GPIO 16  │ DFPlayer TX                 │ UART2 RX                             ║
+║  5V       │ Servos + LEDs               │ Fonte Externa Obrigatória            ║
+║  3.3V     │ DFPlayer Mini               │ Alimentação do módulo                ║
+║  GND      │ Todos os componentes        │ Terra comum                          ║
+╚══════════════════════════════════════════════════════════════════════════════════╝
+
+╔══════════════════════════════════════════════════════════════════════════════════╗
+║                            CONTROLE BLUETOOTH                                   ║
+║                                                                                  ║
+║    ┌─────────────────────────────────────────────────────────────────────────┐  ║
+║    │                        GAMEPAD BLUETOOTH                                │  ║
+║    │                                                                         │  ║
+║    │  [L2] [L1]                                           [R1] [R2]          │  ║
+║    │                                                                         │  ║
+║    │      ┌───┐                 [Y]                 ┌───┐                    │  ║
+║    │   [L3]│ ● │[UP]         [X] ● [B]           [●]│ ● │[R3]                │  ║
+║    │      └───┘                 [A]                 └───┘                    │  ║
+║    │    [LEFT][DOWN][RIGHT]                                                  │  ║
+║    │                                                                         │  ║
+║    │         [SELECT]                           [START]                     │  ║
+║    └─────────────────────────────────────────────────────────────────────────┘  ║
+║                                                                                  ║
+║  MAPEAMENTO DE BOTÕES PARA ÁUDIO:                                               ║
+║  ┌─────────────┬─────────────────────────────────────────────────────────────┐  ║
+║  │ Botão       │ Efeito Sonoro                                               │  ║
+║  ├─────────────┼─────────────────────────────────────────────────────────────┤  ║
+║  │ A           │ Beep Curto                                                  │  ║
+║  │ B           │ Beep Longo                                                  │  ║
+║  │ X           │ R2D2 Feliz                                                  │  ║
+║  │ Y           │ R2D2 Triste                                                 │  ║
+║  │ D-Pad Up    │ Movimento Up                                                │  ║
+║  │ D-Pad Down  │ Movimento Down                                              │  ║
+║  │ D-Pad Left  │ Movimento Left                                              │  ║
+║  │ D-Pad Right │ Movimento Right                                             │  ║
+║  │ L1          │ Alerta                                                      │  ║
+║  │ R1          │ Confirmação                                                 │  ║
+║  │ L2          │ Erro                                                        │  ║
+║  │ R2          │ Sucesso                                                     │  ║
+║  │ Select      │ Startup                                                     │  ║
+║  │ Start       │ Shutdown                                                    │  ║
+║  │ L3          │ Modo Combate (Loop)                                         │  ║
+║  │ R3          │ Modo Patrulha (Loop)                                        │  ║
+║  └─────────────┴─────────────────────────────────────────────────────────────┘  ║
+╚══════════════════════════════════════════════════════════════════════════════════╝
+
+╔══════════════════════════════════════════════════════════════════════════════════╗
+║                              ESTRUTURA DO CARTÃO SD                             ║
+╚══════════════════════════════════════════════════════════════════════════════════╝
+
+    MicroSD Card (FAT16/FAT32)
+    │
+    └── mp3/
+        ├── 0001.mp3  ← Beep Curto (Botão A)
+        ├── 0002.mp3  ← Beep Longo (Botão B)
+        ├── 0003.mp3  ← R2D2 Feliz (Botão X)
+        ├── 0004.mp3  ← R2D2 Triste (Botão Y)
+        ├── 0005.mp3  ← Movimento Up (D-Pad Up)
+        ├── 0006.mp3  ← Movimento Down (D-Pad Down)
+        ├── 0007.mp3  ← Movimento Left (D-Pad Left)
+        ├── 0008.mp3  ← Movimento Right (D-Pad Right)
+        ├── 0009.mp3  ← Alerta (L1)
+        ├── 0010.mp3  ← Confirmação (R1)
+        ├── 0011.mp3  ← Erro (L2)
+        ├── 0012.mp3  ← Sucesso (R2)
+        ├── 0013.mp3  ← Startup (Select)
+        ├── 0014.mp3  ← Shutdown (Start)
+        ├── 0015.mp3  ← Modo Combate (L3)
+        └── 0016.mp3  ← Modo Patrulha (R3)
+
+╔══════════════════════════════════════════════════════════════════════════════════╗
+║                                CHECKLIST DE MONTAGEM                            ║
+╚══════════════════════════════════════════════════════════════════════════════════╝
+
+□ 1. Verificar todos os componentes listados
+□ 2. Preparar fonte externa 5V/3A
+□ 3. Conectar servos aos pinos GPIO 22 e 23
+□ 4. Conectar fitas LED aos pinos GPIO 4 e 7
+□ 5. Conectar DFPlayer aos pinos GPIO 16 e 17 (com resistor 1kΩ)
+□ 6. Conectar todas as alimentações (5V para servos/LEDs, 3.3V para DFPlayer)
+□ 7. Conectar todos os GNDs em ponto comum
+□ 8. Preparar cartão SD com arquivos de áudio
+□ 9. Instalar bibliotecas necessárias (Bluepad32, ESP32Servo, Adafruit NeoPixel)
+□ 10. Carregar código no ESP32
+□ 11. Testar cada componente individualmente
+□ 12. Parear controle Bluetooth
+□ 13. Teste completo do sistema
+
+╔══════════════════════════════════════════════════════════════════════════════════╗
+║                                   AVISOS IMPORTANTES                            ║
+╚══════════════════════════════════════════════════════════════════════════════════╝
+
+⚠️  NUNCA alimente servos ou LEDs diretamente pelo ESP32
+⚠️  Use sempre fonte externa de 5V com corrente suficiente (mín. 2A)
+⚠️  Mantenha terra comum entre todos os componentes
+⚠️  Use resistor de 1kΩ na comunicação com DFPlayer Mini
+⚠️  Teste cada componente antes da montagem final
+⚠️  Desligue alimentação antes de alterar conexões
+

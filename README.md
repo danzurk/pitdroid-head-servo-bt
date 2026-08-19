@@ -2,7 +2,7 @@
 
 Controle de 2 servos (eixo X e Y) da cabeça do PitDroid via gamepad Bluetooth, rodando em ESP32.
 
-**Versão atual: 2.1.1** (ver [CHANGELOG.md](CHANGELOG.md)). Corrige busy-wait no loop principal (Core 1 do ESP32 já não spinlocka a ~100% entre ticks) e adiciona comando Serial `s` para inspecionar uso de CPU. Sem alterações funcionais face à 2.1.0.
+**Versão atual: 2.1.2** (ver [CHANGELOG.md](CHANGELOG.md)). Adiciona pasta [`docs/reference/`](docs/reference/) com material pré-GitHub que descreve o PitDroid alvo completo (LEDs NeoPixel, áudio DFPlayer, mapeamento de botões). Nenhuma alteração funcional face à 2.1.1.
 
 A **2.0.0** (base desta série) tem alterações **breaking** face à 1.x: migrou para a API nova do Bluepad32 (≥ 4.0), o ficheiro `.ino` foi renomeado, e `forgetBluetoothKeys()` deixou de ser chamado no boot. Se vinhas da 1.x, atualiza o core Bluepad32 no Boards Manager antes de compilar.
 
@@ -73,14 +73,31 @@ Para descobrir a porta: liga o ESP32 e vê qual COM aparece em `Tools → Port`.
 
 ---
 
-## 5. Conexão dos servos
+## 5. Conexão
 
-| Servo | Pino ESP32 |
+### Pinos activos (v2.1.x)
+
+| Componente | Pino ESP32 |
 |---|---|
-| Vertical (eixo Y) | GPIO 23 |
-| Horizontal (eixo X) | GPIO 22 |
+| Servo Vertical (eixo Y) | GPIO 23 |
+| Servo Horizontal (eixo X) | GPIO 22 |
 
-Alimentação dos servos: usa fonte externa 5V com GND comum ao ESP32. Não alimentes servos diretamente pelo pino 3.3V/5V do ESP32.
+### Pinos reservados para funcionalidades planeadas
+
+| Componente | Pino ESP32 | Estado |
+|---|---|---|
+| NeoPixel anel do olho (13 LEDs) | GPIO 4 | v2.2.0 |
+| NeoPixel centro do olho (1 LED) | GPIO 7 (ver aviso) | v2.2.0 |
+| DFPlayer Mini TX | GPIO 17 | futuro |
+| DFPlayer Mini RX | GPIO 16 | futuro |
+
+> **Aviso GPIO 7**: em módulos ESP32-WROOM-32 comuns, GPIO 6-11 estão ligados à flash SPI interna; usar GPIO 7 pode causar reset ou brick. Se o teu módulo é WROOM, considera GPIO 5 ou GPIO 19 como alternativa. Ver [`docs/reference/README.md`](docs/reference/README.md) para o contexto histórico deste conflito.
+
+### Alimentação
+
+Fonte externa 5V com GND comum ao ESP32 (2A mínimo só para servos; 3A recomendado quando os LEDs forem adicionados). **Não alimentes servos ou LEDs directamente pelo pino 3.3V/5V do ESP32.**
+
+Ver [`docs/reference/hardware-pinout.md`](docs/reference/hardware-pinout.md) para o diagrama completo com áudio, cálculo de consumo e resolução de problemas.
 
 ---
 
