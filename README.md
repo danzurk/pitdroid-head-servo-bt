@@ -2,7 +2,9 @@
 
 Controle de 2 servos (eixo X e Y) da cabeça do PitDroid via gamepad Bluetooth, rodando em ESP32.
 
-**Versão atual: 2.0.0** (ver [CHANGELOG.md](CHANGELOG.md)). Esta versão tem alterações **breaking** face à 1.x: migrou para a API nova do Bluepad32 (≥ 4.0), o ficheiro `.ino` foi renomeado, e `forgetBluetoothKeys()` deixou de ser chamado no boot. Se vinhas da 1.x, atualiza o core Bluepad32 no Boards Manager antes de compilar.
+**Versão atual: 2.1.0** (ver [CHANGELOG.md](CHANGELOG.md)). Introduz suavização Bottango-like: dois modos de controlo (absoluto/incremental) com filtro criticamente amortecido para eliminar o efeito "mola" da cabeça. Sem breaking changes face à 2.0.0.
+
+A **2.0.0** (base desta série) tem alterações **breaking** face à 1.x: migrou para a API nova do Bluepad32 (≥ 4.0), o ficheiro `.ino` foi renomeado, e `forgetBluetoothKeys()` deixou de ser chamado no boot. Se vinhas da 1.x, atualiza o core Bluepad32 no Boards Manager antes de compilar.
 
 ---
 
@@ -115,7 +117,17 @@ O Bluepad32 suporta PS4, PS5, Xbox, Nintendo Switch Pro e genéricos BT.
 | Tecla | Ação |
 |---|---|
 | `f` | Apaga chaves BT armazenadas; obriga a novo pareamento. |
-| `c` | Imprime os ângulos atuais dos dois servos. |
+| `c` | Imprime o modo activo e os ângulos atuais dos dois servos. |
+| `m` | Alterna entre `MODE_ABSOLUTE` (Bottango-like, default) e `MODE_INCREMENTAL`. |
+
+### Modos de controlo (v2.1.0+)
+
+| Modo | Stick significa | Ao soltar |
+|---|---|---|
+| `MODE_ABSOLUTE` (default) | posição alvo da cabeça | cabeça regressa suavemente ao centro |
+| `MODE_INCREMENTAL` | velocidade de movimento | cabeça fica onde estava |
+
+Ambos os modos usam `smoothDamp()` (filtro de 2ª ordem criticamente amortecido) para produzir curvas de aceleração e desaceleração contínuas, ao estilo do easing bezier das keyframes do Bottango. Isto elimina o efeito "mola" que ocorre quando a cabeça (com massa) sofre paragens/arranques bruscos.
 
 ---
 
@@ -127,7 +139,8 @@ No ficheiro `.ino`, as constantes abaixo controlam o movimento:
 constexpr int   deadZone     = 50;      // zona morta do joystick (0..512)
 constexpr float maxAngle     = 135.0f;  // limite máximo em graus
 constexpr float minAngle     = 45.0f;   // limite mínimo em graus
-constexpr float speedFactor  = 0.05f;   // 0.01 lento, 0.1 rápido
+constexpr float speedFactor  = 0.05f;   // apenas MODE_INCREMENTAL
+constexpr float smoothTime   = 0.35f;   // Bottango-like; 0.2 nervoso, 0.5 teatral
 constexpr int   servoMinPulseUs = 500;  // ajustar conforme datasheet
 constexpr int   servoMaxPulseUs = 2500;
 ```

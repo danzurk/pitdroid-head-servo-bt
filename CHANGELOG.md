@@ -2,6 +2,24 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/), versionamento [SemVer](https://semver.org/).
 
+## [2.1.0] : 2026-08-19
+
+### Adicionado
+- **Suavização Bottango-like** via `smoothDamp()` (filtro de 2ª ordem criticamente amortecido, mesma família dos easings cúbicos que o Bottango usa entre keyframes). Elimina o efeito "mola" causado pela paragem/arranque bruscos do modo v2.0.0.
+- **Dois modos de controlo**, alternáveis em runtime pelo comando Serial `m`:
+  - `MODE_ABSOLUTE` (default): stick indica a **posição alvo**; a cabeça persegue essa posição com curva suave. Soltar o stick faz a cabeça regressar ao centro.
+  - `MODE_INCREMENTAL`: mantém a UX da v2.0.0 (stick = velocidade), mas com a mesma suavização aplicada à velocidade em vez de à posição. A cabeça fica onde a deixares, sem tirões nas engrenagens.
+- Constante `smoothTime` (default `0.35s`) para calibrar a resposta. Menor = mais nervoso, maior = mais teatral.
+- Comando Serial `m` para alternar modo em runtime; `c` passa a mostrar também o modo activo.
+
+### Alterado
+- `processControllers()` reestruturado em torno dos dois modos; `stickToAngle()` (novo) e `stickToVelocity()` (refactor de `joystickToIncrement`).
+- Reset dos estados de filtro ao trocar de modo, para evitar arrastar velocidade residual.
+
+### Notas
+- Sem breaking changes face à 2.0.0. Se preferires o comportamento antigo, envia `m` uma vez após arrancar para ir para `MODE_INCREMENTAL`.
+- Se depois disto ainda houver oscilação residual, provavelmente é folga mecânica ou binário insuficiente do servo; software só evita *acionar* a mola, não *dissipa* massa em movimento.
+
 ## [2.0.0] : 2026-08-19
 
 ### ⚠ BREAKING CHANGES

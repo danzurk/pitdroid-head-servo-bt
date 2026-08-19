@@ -1,6 +1,11 @@
-// PitDroid Head v2.0.0
+// PitDroid Head v2.1.0
 // Controle de 2 servos (X, Y) da cabeca do PitDroid via gamepad BT em ESP32.
 // Requer: ESP32Servo + Bluepad32 >= 4.0
+//
+// v2.1.0 introduz suavizacao Bottango-like via SmoothDamp (2a ordem, criticamente
+// amortecido). Dois modos, alternaveis por Serial 'm':
+//   MODE_ABSOLUTE    (default): stick = posicao alvo; cabeca persegue suavemente.
+//   MODE_INCREMENTAL: stick = velocidade; cabeca fica onde a deixares.
 
 #include <ESP32Servo.h>
 #include <Bluepad32.h>
@@ -14,33 +19,80 @@ constexpr int servoMinPulseUs = 500;
 constexpr int servoMaxPulseUs = 2500;
 
 // ---- Zona morta e limites angulares -----------------------------------------
-constexpr int   deadZone    = 50;      // 0..512
-constexpr float maxAngle    = 135.0f;
-constexpr float minAngle    = 45.0f;
-constexpr float speedFactor = 0.05f;   // fracao do range por tick
+constexpr int   deadZone     = 50;       // 0..512
+constexpr float maxAngle     = 135.0f;
+constexpr float minAngle     = 45.0f;
+constexpr float speedFactor  = 0.05f;    // usado apenas em MODE_INCREMENTAL
+
+// ---- Suavizacao (SmoothDamp, criticamente amortecido) -----------------------
+// Tempo aproximado para o alvo. Menor = mais nervoso, maior = mais teatral.
+constexpr float smoothTime   = 0.35f;
 
 // ---- Cadencia do loop (nao bloqueante) --------------------------------------
 constexpr uint32_t loopIntervalMs = 20;
+constexpr float    dt             = loopIntervalMs / 1000.0f;
+
+// ---- Modos de controlo ------------------------------------------------------
+enum ControlMode : uint8_t {
+  MODE_ABSOLUTE    = 0,  // stick = posicao alvo; cabeca persegue com SmoothDamp
+  MODE_INCREMENTAL = 1,  // stick = velocidade filtrada; cabeca fica onde parou
+};
+ControlMode controlMode = MODE_ABSOLUTE;
 
 // -----------------------------------------------------------------------------
 Servo servoVertical;
 Servo servoHorizontal;
 
-// Angulos mantidos em float para nao perder pequenos incrementos por truncagem.
+// Posicao actual dos servos (float para nao truncar pequenos passos)
 float currentAngleVertical   = 90.0f;
 float currentAngleHorizontal = 90.0f;
+
+// Estado do filtro de posicao (SmoothDamp em MODE_ABSOLUTE)
+float posDampVelV = 0.0f;
+float posDampVelH = 0.0f;
+
+// Estado do filtro de velocidade (SmoothDamp em MODE_INCREMENTAL)
+float currentVelV = 0.0f;   // velocidade actual filtrada (graus/s)
+float currentVelH = 0.0f;
+float velDampVelV = 0.0f;
+float velDampVelH = 0.0f;
 
 ControllerPtr myControllers[BP32_MAX_GAMEPADS];
 uint32_t lastTickMs = 0;
 
-// Mapeia joystick (-512..511) para incremento angular com easing quadratico.
-float joystickToIncrement(int joystickValue) {
-  if (abs(joystickValue) < deadZone) return 0.0f;
-  float normalized = joystickValue / 512.0f;      // -1.0 .. 1.0
-  float eased = normalized * fabsf(normalized);   // preserva sinal
-  return eased * (maxAngle - minAngle) * speedFactor;
+// -----------------------------------------------------------------------------
+// SmoothDamp: filtro de 2a ordem criticamente amortecido (Game Programming Gems 4).
+// Segue `target` a partir de `current` mantendo `vel` como estado. Sem overshoot,
+// aceleracao continua, comportamento identico ao easing de keyframes do Bottango.
+float smoothDamp(float current, float target, float& vel, float smoothT, float step) {
+  float omega = 2.0f / smoothT;
+  float x = omega * step;
+  float exp_ = 1.0f / (1.0f + x + 0.48f*x*x + 0.235f*x*x*x);
+  float change = current - target;
+  float temp = (vel + omega * change) * step;
+  vel = (vel - omega * temp) * exp_;
+  return target + (change + temp) * exp_;
 }
 
+// Mapeia (-512..511) com deadZone linear -> [minAngle..maxAngle]. Centro no meio.
+float stickToAngle(int stick) {
+  float center = (maxAngle + minAngle) * 0.5f;
+  if (abs(stick) < deadZone) return center;
+  float sign = (stick > 0) ? 1.0f : -1.0f;
+  float norm = (stick - sign * deadZone) / (512.0f - deadZone);
+  norm = constrain(norm, -1.0f, 1.0f);
+  return center + norm * (maxAngle - center);
+}
+
+// Mapeia (-512..511) com easing quadratico -> velocidade em graus/s.
+float stickToVelocity(int stick) {
+  if (abs(stick) < deadZone) return 0.0f;
+  float normalized = stick / 512.0f;
+  float eased = normalized * fabsf(normalized);
+  return eased * (maxAngle - minAngle) * speedFactor * (1000.0f / loopIntervalMs);
+}
+
+// ---- Bluepad32 callbacks ----------------------------------------------------
 void onConnectedController(ControllerPtr ctl) {
   for (int i = 0; i < BP32_MAX_GAMEPADS; i++) {
     if (myControllers[i] == nullptr) {
@@ -63,17 +115,30 @@ void onDisconnectedController(ControllerPtr ctl) {
   }
 }
 
+// ---- Loop de controlo -------------------------------------------------------
 void processControllers() {
-  // Usa o primeiro slot ativo como piloto; os restantes ficam em standby.
   for (int i = 0; i < BP32_MAX_GAMEPADS; i++) {
     ControllerPtr ctl = myControllers[i];
     if (!ctl || !ctl->isConnected() || !ctl->hasData()) continue;
 
-    currentAngleVertical   += joystickToIncrement(ctl->axisY());
-    currentAngleHorizontal += joystickToIncrement(ctl->axisX());
+    int stickV = ctl->axisY();
+    int stickH = ctl->axisX();
 
-    currentAngleVertical   = constrain(currentAngleVertical,   minAngle, maxAngle);
-    currentAngleHorizontal = constrain(currentAngleHorizontal, minAngle, maxAngle);
+    if (controlMode == MODE_ABSOLUTE) {
+      float targetV = stickToAngle(stickV);
+      float targetH = stickToAngle(stickH);
+      currentAngleVertical   = smoothDamp(currentAngleVertical,   targetV, posDampVelV, smoothTime, dt);
+      currentAngleHorizontal = smoothDamp(currentAngleHorizontal, targetH, posDampVelH, smoothTime, dt);
+    } else {
+      float targetVelV = stickToVelocity(stickV);
+      float targetVelH = stickToVelocity(stickH);
+      currentVelV = smoothDamp(currentVelV, targetVelV, velDampVelV, smoothTime, dt);
+      currentVelH = smoothDamp(currentVelH, targetVelH, velDampVelH, smoothTime, dt);
+      currentAngleVertical   += currentVelV * dt;
+      currentAngleHorizontal += currentVelH * dt;
+      currentAngleVertical   = constrain(currentAngleVertical,   minAngle, maxAngle);
+      currentAngleHorizontal = constrain(currentAngleHorizontal, minAngle, maxAngle);
+    }
 
     servoVertical.write((int)roundf(currentAngleVertical));
     servoHorizontal.write((int)roundf(currentAngleHorizontal));
@@ -81,9 +146,10 @@ void processControllers() {
   }
 }
 
-// Comandos via Serial (115200):
-//   'f' -> apaga chaves BT armazenadas (forcar novo pareamento)
-//   'c' -> imprime estado atual
+// ---- Comandos Serial --------------------------------------------------------
+// 'f' apaga chaves BT (forcar novo pareamento)
+// 'c' imprime estado
+// 'm' alterna modo de controlo (absoluto <-> incremental)
 void handleSerialCommands() {
   if (!Serial.available()) return;
   char c = Serial.read();
@@ -92,7 +158,15 @@ void handleSerialCommands() {
     BP32.forgetBluetoothKeys();
     Serial.println("Feito. Poe o controle em modo pareamento.");
   } else if (c == 'c' || c == 'C') {
-    Serial.printf("V=%.1f  H=%.1f\n", currentAngleVertical, currentAngleHorizontal);
+    Serial.printf("Modo=%s  V=%.1f  H=%.1f\n",
+                  controlMode == MODE_ABSOLUTE ? "ABSOLUTO" : "INCREMENTAL",
+                  currentAngleVertical, currentAngleHorizontal);
+  } else if (c == 'm' || c == 'M') {
+    controlMode = (controlMode == MODE_ABSOLUTE) ? MODE_INCREMENTAL : MODE_ABSOLUTE;
+    posDampVelV = posDampVelH = 0.0f;
+    velDampVelV = velDampVelH = 0.0f;
+    currentVelV = currentVelH = 0.0f;
+    Serial.printf("Modo -> %s\n", controlMode == MODE_ABSOLUTE ? "ABSOLUTO (Bottango-like)" : "INCREMENTAL");
   }
 }
 
@@ -100,15 +174,15 @@ void setup() {
   Serial.begin(115200);
 
   BP32.setup(&onConnectedController, &onDisconnectedController);
-  // NOTA: forgetBluetoothKeys() NAO e chamado no boot (v1.x fazia isso e obrigava
-  // a reparear a cada reset). Envia 'f' pelo Serial quando precisares limpar.
 
   servoVertical.attach(servoPinVertical,   servoMinPulseUs, servoMaxPulseUs);
   servoHorizontal.attach(servoPinHorizontal, servoMinPulseUs, servoMaxPulseUs);
   servoVertical.write((int)currentAngleVertical);
   servoHorizontal.write((int)currentAngleHorizontal);
 
-  Serial.println("PitDroid v2.0.0 pronto. Aguardando controle BT... ('f' limpa pareamentos)");
+  Serial.println("PitDroid v2.1.0 pronto. Aguardando controle BT...");
+  Serial.println("Comandos: 'f' limpa BT, 'c' estado, 'm' troca modo");
+  Serial.printf("Modo inicial: %s\n", controlMode == MODE_ABSOLUTE ? "ABSOLUTO (Bottango-like)" : "INCREMENTAL");
 }
 
 void loop() {
