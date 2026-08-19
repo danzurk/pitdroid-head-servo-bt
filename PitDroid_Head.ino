@@ -1,9 +1,9 @@
-// PitDroid Head v2.2.0
+// PitDroid Head v2.2.1
 // Controle de servos + LEDs NeoPixel dos olhos do PitDroid via gamepad BT em ESP32.
 // Requer: ESP32Servo + Bluepad32 >= 4.0 + Adafruit_NeoPixel
 //
-// v2.2.0 traz os LEDs de volta ao codigo activo, portados dos protótipos
-// em docs/reference/legacy/. Botoes A/B/X/Y do gamepad seleccionam o modo.
+// v2.2.1 muda o pino do LED central de GPIO 7 (conflitava com flash SPI em
+// modulos ESP32-WROOM-32) para GPIO 5 (safe em todas as variantes comuns).
 
 #include <ESP32Servo.h>
 #include <Bluepad32.h>
@@ -17,9 +17,9 @@ constexpr int servoPinHorizontal = 22;
 
 // ---- Pinos LEDs NeoPixel ----------------------------------------------------
 constexpr int     ledPinRing     = 4;
-// AVISO: GPIO 7 conflita com flash SPI em modulos ESP32-WROOM-32 comuns.
-// Se o modulo reset no boot ou LEDs nao funcionam, troca para GPIO 5 ou 19.
-constexpr int     ledPinCenter   = 7;
+// GPIO 5 e safe em ESP32-WROOM-32 (evita o conflito de GPIO 7 com flash SPI
+// que os diagramas legacy tinham). Alternativa igualmente safe: GPIO 19.
+constexpr int     ledPinCenter   = 5;
 constexpr int     ledCountRing   = 13;
 constexpr uint8_t ledBrightness  = 150;
 
@@ -344,7 +344,7 @@ void setup() {
   stripCenter.setBrightness(ledBrightness);
   stripCenter.show();
 
-  Serial.println("PitDroid v2.2.0 pronto. Aguardando controle BT...");
+  Serial.println("PitDroid v2.2.1 pronto. Aguardando controle BT...");
   Serial.println("Serial: 'f' BT, 'c' estado, 'm' modo servos, 'l' cicla LED, 's' stats");
   Serial.println("Botoes: A=OFF  B=FIRE  X=RED_PULSE  Y=STATIC_GREEN");
 }

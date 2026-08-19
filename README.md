@@ -2,7 +2,7 @@
 
 Controle de 2 servos (eixo X e Y) da cabeça do PitDroid via gamepad Bluetooth, rodando em ESP32.
 
-**Versão atual: 2.2.0** (ver [CHANGELOG.md](CHANGELOG.md)). Adiciona controlo dos **LEDs NeoPixel dos olhos** (anel de fogo + centro pulsante) com 4 modos selecionáveis pelos botões A/B/X/Y do gamepad. Requer biblioteca adicional `Adafruit_NeoPixel`.
+**Versão atual: 2.2.1** (ver [CHANGELOG.md](CHANGELOG.md)). Corrige o pino do LED central (`GPIO 7` → `GPIO 5`) para eliminar o conflito com a flash SPI em módulos ESP32-WROOM-32. Sem alterações funcionais face à 2.2.0.
 
 A **2.0.0** (base desta série) tem alterações **breaking** face à 1.x: migrou para a API nova do Bluepad32 (≥ 4.0), o ficheiro `.ino` foi renomeado, e `forgetBluetoothKeys()` deixou de ser chamado no boot. Se vinhas da 1.x, atualiza o core Bluepad32 no Boards Manager antes de compilar.
 
@@ -78,14 +78,14 @@ Para descobrir a porta: liga o ESP32 e vê qual COM aparece em `Tools → Port`.
 
 ## 5. Conexão
 
-### Pinos activos (v2.2.0)
+### Pinos activos (v2.2.1)
 
 | Componente | Pino ESP32 |
 |---|---|
 | Servo Vertical (eixo Y) | GPIO 23 |
 | Servo Horizontal (eixo X) | GPIO 22 |
 | NeoPixel anel do olho (13 LEDs) | GPIO 4 |
-| NeoPixel centro do olho (1 LED) | GPIO 7 (ver aviso) |
+| NeoPixel centro do olho (1 LED) | GPIO 5 |
 
 ### Pinos reservados para funcionalidades planeadas
 
@@ -94,7 +94,7 @@ Para descobrir a porta: liga o ESP32 e vê qual COM aparece em `Tools → Port`.
 | DFPlayer Mini TX | GPIO 17 | futuro |
 | DFPlayer Mini RX | GPIO 16 | futuro |
 
-> **Aviso GPIO 7**: em módulos ESP32-WROOM-32 comuns, GPIO 6-11 estão ligados à flash SPI interna; usar GPIO 7 pode causar reset ou brick. Se o teu módulo é WROOM, considera GPIO 5 ou GPIO 19 como alternativa. Ver [`docs/reference/README.md`](docs/reference/README.md) para o contexto histórico deste conflito.
+> **Nota histórica**: os diagramas originais em [`docs/reference/hardware-pinout.md`](docs/reference/hardware-pinout.md) usam GPIO 7 para o LED central. Isso conflita com a flash SPI em módulos ESP32-WROOM-32 comuns e a v2.2.1 mudou o default para GPIO 5. Se o teu hardware físico já está soldado a GPIO 7 e usas um módulo em que 7 é utilizável (ex.: ESP32-PICO), edita `ledPinCenter` no sketch de volta para `7`.
 
 ### Alimentação
 

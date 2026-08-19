@@ -2,6 +2,19 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/), versionamento [SemVer](https://semver.org/).
 
+## [2.2.1] : 2026-08-19
+
+### Corrigido
+- **Pino do LED central mudado de GPIO 7 para GPIO 5.** GPIO 7 conflita com a flash SPI interna dos módulos ESP32-WROOM-32 (os mais comuns em kits Dev Kit C); usar esse pino causava reset no boot ou impedia os LEDs de acender. GPIO 5 é livre em todas as variantes comuns do ESP32.
+
+### Alterado
+- `README.md`: tabela de pinos activos actualizada; aviso substituído por nota histórica explicando a diferença face aos diagramas legacy.
+- `docs/reference/README.md`: nota do conflito de pinos marcada como *resolvida em v2.2.1*, com apontador para este entry.
+
+### Notas
+- Os documentos em `docs/reference/` (`hardware-pinout.md`, `wiring-ascii.txt`) foram mantidos **inalterados** para preservar a fidelidade histórica. Reflectem o pinout original do protótipo pré-GitHub, não o código actual.
+- Se o teu hardware já está soldado a GPIO 7 e o teu módulo é do tipo que suporta esse pino (ex.: ESP32-PICO), edita `ledPinCenter` no sketch de volta para `7`.
+
 ## [2.2.0] : 2026-08-19
 
 ### Adicionado

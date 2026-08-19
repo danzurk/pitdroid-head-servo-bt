@@ -25,6 +25,6 @@ A série 2.x traz de volta essa funcionalidade em fases:
 
 ## Notas técnicas encontradas
 
-**Conflito de pinos**: o `hardware-pinout.md` lista GPIO 6-11 como reservados para SPI flash, mas o mesmo documento atribui GPIO 7 à fita LED 2. Em módulos ESP32-WROOM-32 comuns, usar GPIO 7 causa reset ou brick temporário. Se o protótipo funcionava, provavelmente foi feito num ESP32-PICO ou variante com flash embutida diferente. Ao portar, considerar GPIO 5 ou GPIO 19 como alternativa segura.
+**Conflito de pinos (resolvido em v2.2.1)**: o `hardware-pinout.md` lista GPIO 6-11 como reservados para SPI flash, mas o mesmo documento atribui GPIO 7 à fita LED 2. Em módulos ESP32-WROOM-32 comuns, usar GPIO 7 causa reset ou brick temporário. O código actual (v2.2.1+) usa **GPIO 5** por default, que é safe em todas as variantes comuns. Os documentos legacy foram mantidos como estão para preservar a fidelidade histórica; a decisão está registada no [CHANGELOG.md](../../CHANGELOG.md) da v2.2.1.
 
 **Headers em falta**: `PitDroid_Integrated.ino` referencia `ServoController_Enhanced.h` e `AudioController.h` que não foram encontrados. A porta para v2.2.0+ vai partir do zero em vez de tentar reconstruir esses módulos.
