@@ -2,6 +2,28 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/), versionamento [SemVer](https://semver.org/).
 
+## [2.2.0] : 2026-08-19
+
+### Adicionado
+- **LEDs NeoPixel dos olhos** de volta ao código activo, portados de [`docs/reference/legacy/PitDroidExample_1.ino`](docs/reference/legacy/PitDroidExample_1.ino). Dois strips independentes:
+  - Anel (GPIO 4, 13 LEDs): efeito principal.
+  - Centro (GPIO 7, 1 LED): pulse sincronizado.
+- **4 modos de LED**, mapeados aos botões A/B/X/Y do gamepad (edge detection):
+  - `A` → `LED_OFF`: apagado.
+  - `B` → `LED_FIRE` (default): anel de fogo a rodar + pulse laranja no centro.
+  - `X` → `LED_RED`: pulse vermelho em todos os LEDs (modo alerta).
+  - `Y` → `LED_STATIC`: cor estática (verde).
+- Comando Serial `l`: cicla entre os 4 modos (útil para testar sem gamepad).
+- Dependência nova: **Adafruit_NeoPixel** (`Sketch → Include Library → Manage Libraries`).
+
+### Alterado
+- Comando Serial `c` passa a mostrar também o modo activo dos LEDs.
+
+### Notas
+- **GPIO 7 pode não funcionar em ESP32-WROOM-32**: conflito com flash SPI. Se o módulo reset no boot ou os LEDs do centro não acendem, troca `ledPinCenter` para `5` ou `19`. Ver [`docs/reference/README.md`](docs/reference/README.md).
+- Efeitos usam state machine não bloqueante (millis-based) e não interferem com o loop de servos.
+- Consumo eléctrico sobe com os LEDs; usa fonte externa 5V/3A conforme [`docs/reference/hardware-pinout.md`](docs/reference/hardware-pinout.md).
+
 ## [2.1.2] : 2026-08-19
 
 Versão só de documentação. Nenhuma alteração de código funcional.

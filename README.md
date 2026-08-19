@@ -2,7 +2,7 @@
 
 Controle de 2 servos (eixo X e Y) da cabeça do PitDroid via gamepad Bluetooth, rodando em ESP32.
 
-**Versão atual: 2.1.2** (ver [CHANGELOG.md](CHANGELOG.md)). Adiciona pasta [`docs/reference/`](docs/reference/) com material pré-GitHub que descreve o PitDroid alvo completo (LEDs NeoPixel, áudio DFPlayer, mapeamento de botões). Nenhuma alteração funcional face à 2.1.1.
+**Versão atual: 2.2.0** (ver [CHANGELOG.md](CHANGELOG.md)). Adiciona controlo dos **LEDs NeoPixel dos olhos** (anel de fogo + centro pulsante) com 4 modos selecionáveis pelos botões A/B/X/Y do gamepad. Requer biblioteca adicional `Adafruit_NeoPixel`.
 
 A **2.0.0** (base desta série) tem alterações **breaking** face à 1.x: migrou para a API nova do Bluepad32 (≥ 4.0), o ficheiro `.ino` foi renomeado, e `forgetBluetoothKeys()` deixou de ser chamado no boot. Se vinhas da 1.x, atualiza o core Bluepad32 no Boards Manager antes de compilar.
 
@@ -48,13 +48,16 @@ Instala: **ESP32 + Bluepad32** de Ricardo Quesada, **versão 4.0 ou superior** (
 
 ---
 
-## 3. Instalar biblioteca ESP32Servo
+## 3. Instalar bibliotecas
 
 `Sketch → Include Library → Manage Libraries` (ou `Ctrl + Shift + I`)
 
-Procura: `ESP32Servo`
+Instala:
 
-Instala: **ESP32Servo** de Kevin Harrington / John K. Bennett.
+| Biblioteca | Autor | Necessária desde |
+|---|---|---|
+| **ESP32Servo** | Kevin Harrington / John K. Bennett | v1.0.0 |
+| **Adafruit NeoPixel** | Adafruit | v2.2.0 |
 
 ---
 
@@ -75,19 +78,19 @@ Para descobrir a porta: liga o ESP32 e vê qual COM aparece em `Tools → Port`.
 
 ## 5. Conexão
 
-### Pinos activos (v2.1.x)
+### Pinos activos (v2.2.0)
 
 | Componente | Pino ESP32 |
 |---|---|
 | Servo Vertical (eixo Y) | GPIO 23 |
 | Servo Horizontal (eixo X) | GPIO 22 |
+| NeoPixel anel do olho (13 LEDs) | GPIO 4 |
+| NeoPixel centro do olho (1 LED) | GPIO 7 (ver aviso) |
 
 ### Pinos reservados para funcionalidades planeadas
 
 | Componente | Pino ESP32 | Estado |
 |---|---|---|
-| NeoPixel anel do olho (13 LEDs) | GPIO 4 | v2.2.0 |
-| NeoPixel centro do olho (1 LED) | GPIO 7 (ver aviso) | v2.2.0 |
 | DFPlayer Mini TX | GPIO 17 | futuro |
 | DFPlayer Mini RX | GPIO 16 | futuro |
 
@@ -134,9 +137,19 @@ O Bluepad32 suporta PS4, PS5, Xbox, Nintendo Switch Pro e genéricos BT.
 | Tecla | Ação |
 |---|---|
 | `f` | Apaga chaves BT armazenadas; obriga a novo pareamento. |
-| `c` | Imprime o modo activo e os ângulos atuais dos dois servos. |
+| `c` | Imprime o modo activo, ângulos actuais e modo de LED. |
 | `m` | Alterna entre `MODE_ABSOLUTE` (Bottango-like, default) e `MODE_INCREMENTAL`. |
 | `s` | Imprime estatísticas de CPU por task, stack watermark e heap livre. |
+| `l` | Cicla o modo de LED (`OFF` → `FIRE` → `RED_PULSE` → `STATIC` → ...). |
+
+### Botões do gamepad (v2.2.0+)
+
+| Botão | Modo de LED |
+|---|---|
+| `A` | `OFF` (apagado) |
+| `B` | `FIRE` (anel de fogo + pulse laranja no centro) — default ao arrancar |
+| `X` | `RED_PULSE` (pulse vermelho em todos, modo alerta) |
+| `Y` | `STATIC` (verde estático) |
 
 ### Modos de controlo (v2.1.0+)
 
