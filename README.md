@@ -2,7 +2,7 @@
 
 Controle de 2 servos (eixo X e Y) da cabeça do PitDroid via gamepad Bluetooth, rodando em ESP32.
 
-**Versão atual: 2.1.0** (ver [CHANGELOG.md](CHANGELOG.md)). Introduz suavização Bottango-like: dois modos de controlo (absoluto/incremental) com filtro criticamente amortecido para eliminar o efeito "mola" da cabeça. Sem breaking changes face à 2.0.0.
+**Versão atual: 2.1.1** (ver [CHANGELOG.md](CHANGELOG.md)). Corrige busy-wait no loop principal (Core 1 do ESP32 já não spinlocka a ~100% entre ticks) e adiciona comando Serial `s` para inspecionar uso de CPU. Sem alterações funcionais face à 2.1.0.
 
 A **2.0.0** (base desta série) tem alterações **breaking** face à 1.x: migrou para a API nova do Bluepad32 (≥ 4.0), o ficheiro `.ino` foi renomeado, e `forgetBluetoothKeys()` deixou de ser chamado no boot. Se vinhas da 1.x, atualiza o core Bluepad32 no Boards Manager antes de compilar.
 
@@ -119,6 +119,7 @@ O Bluepad32 suporta PS4, PS5, Xbox, Nintendo Switch Pro e genéricos BT.
 | `f` | Apaga chaves BT armazenadas; obriga a novo pareamento. |
 | `c` | Imprime o modo activo e os ângulos atuais dos dois servos. |
 | `m` | Alterna entre `MODE_ABSOLUTE` (Bottango-like, default) e `MODE_INCREMENTAL`. |
+| `s` | Imprime estatísticas de CPU por task, stack watermark e heap livre. |
 
 ### Modos de controlo (v2.1.0+)
 

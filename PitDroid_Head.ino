@@ -1,14 +1,14 @@
-// PitDroid Head v2.1.0
+// PitDroid Head v2.1.1
 // Controle de 2 servos (X, Y) da cabeca do PitDroid via gamepad BT em ESP32.
 // Requer: ESP32Servo + Bluepad32 >= 4.0
 //
-// v2.1.0 introduz suavizacao Bottango-like via SmoothDamp (2a ordem, criticamente
-// amortecido). Dois modos, alternaveis por Serial 'm':
-//   MODE_ABSOLUTE    (default): stick = posicao alvo; cabeca persegue suavemente.
-//   MODE_INCREMENTAL: stick = velocidade; cabeca fica onde a deixares.
+// v2.1.1 corrige busy-wait no loop principal (regressao introduzida na v2.0.0)
+// e adiciona comando Serial 's' para imprimir stats de CPU/tasks/heap.
 
 #include <ESP32Servo.h>
 #include <Bluepad32.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 // ---- Pinos ------------------------------------------------------------------
 constexpr int servoPinVertical   = 23;
@@ -58,7 +58,6 @@ float velDampVelV = 0.0f;
 float velDampVelH = 0.0f;
 
 ControllerPtr myControllers[BP32_MAX_GAMEPADS];
-uint32_t lastTickMs = 0;
 
 // -----------------------------------------------------------------------------
 // SmoothDamp: filtro de 2a ordem criticamente amortecido (Game Programming Gems 4).
@@ -146,10 +145,44 @@ void processControllers() {
   }
 }
 
+// ---- Estatisticas de CPU/tasks (FreeRTOS) -----------------------------------
+void printCpuStats() {
+#if (configUSE_TRACE_FACILITY == 1) && (configGENERATE_RUN_TIME_STATS == 1)
+  constexpr UBaseType_t MAX_TASKS = 24;
+  TaskStatus_t tasks[MAX_TASKS];
+  uint32_t totalRuntime = 0;
+  UBaseType_t count = uxTaskGetSystemState(tasks, MAX_TASKS, &totalRuntime);
+  if (count == 0 || totalRuntime == 0) {
+    Serial.println("Stats indisponiveis (contador de runtime = 0).");
+    return;
+  }
+  uint32_t divisor = totalRuntime / 100UL;
+  if (divisor == 0) divisor = 1;
+
+  Serial.println("---- CPU stats ----");
+  Serial.println("Task              Prio  StackFree  CPU%");
+  for (UBaseType_t i = 0; i < count; i++) {
+    uint32_t pct = tasks[i].ulRunTimeCounter / divisor;
+    Serial.printf("%-17s %-5u %-10u %lu%%\n",
+                  tasks[i].pcTaskName,
+                  (unsigned)tasks[i].uxCurrentPriority,
+                  (unsigned)tasks[i].usStackHighWaterMark,
+                  (unsigned long)pct);
+  }
+  Serial.printf("Heap livre: %u bytes (min historico: %u)\n",
+                (unsigned)ESP.getFreeHeap(),
+                (unsigned)ESP.getMinFreeHeap());
+  Serial.println("-------------------");
+#else
+  Serial.println("Runtime stats desactivadas em FreeRTOSConfig.h.");
+#endif
+}
+
 // ---- Comandos Serial --------------------------------------------------------
 // 'f' apaga chaves BT (forcar novo pareamento)
-// 'c' imprime estado
+// 'c' imprime estado (modo + angulos)
 // 'm' alterna modo de controlo (absoluto <-> incremental)
+// 's' imprime stats de CPU/tasks/heap
 void handleSerialCommands() {
   if (!Serial.available()) return;
   char c = Serial.read();
@@ -167,6 +200,8 @@ void handleSerialCommands() {
     velDampVelV = velDampVelH = 0.0f;
     currentVelV = currentVelH = 0.0f;
     Serial.printf("Modo -> %s\n", controlMode == MODE_ABSOLUTE ? "ABSOLUTO (Bottango-like)" : "INCREMENTAL");
+  } else if (c == 's' || c == 'S') {
+    printCpuStats();
   }
 }
 
@@ -180,19 +215,20 @@ void setup() {
   servoVertical.write((int)currentAngleVertical);
   servoHorizontal.write((int)currentAngleHorizontal);
 
-  Serial.println("PitDroid v2.1.0 pronto. Aguardando controle BT...");
-  Serial.println("Comandos: 'f' limpa BT, 'c' estado, 'm' troca modo");
+  Serial.println("PitDroid v2.1.1 pronto. Aguardando controle BT...");
+  Serial.println("Comandos: 'f' limpa BT, 'c' estado, 'm' troca modo, 's' stats CPU");
   Serial.printf("Modo inicial: %s\n", controlMode == MODE_ABSOLUTE ? "ABSOLUTO (Bottango-like)" : "INCREMENTAL");
 }
 
 void loop() {
   handleSerialCommands();
 
-  uint32_t now = millis();
-  if (now - lastTickMs < loopIntervalMs) return;
-  lastTickMs = now;
-
   if (BP32.update()) {
     processControllers();
   }
+
+  // Cede o CPU ao scheduler FreeRTOS: em ESP32 Arduino, delay() traduz para
+  // vTaskDelay() e permite a idle task correr (poupanca de energia + liberta
+  // ciclos para BT/outros). Sem isto, este core fica em spin loop.
+  delay(loopIntervalMs);
 }

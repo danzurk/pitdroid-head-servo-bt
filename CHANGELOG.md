@@ -2,6 +2,18 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/), versionamento [SemVer](https://semver.org/).
 
+## [2.1.1] : 2026-08-19
+
+### Corrigido
+- **Busy-wait no loop principal** (regressão introduzida na v2.0.0): `loop()` deixou de fazer `delay(20)` e passou a comparar `millis()` com early-return. Como `return` de `loop()` não cede o CPU no Arduino ESP32, o Core 1 ficava em spin loop a ~100% entre os ticks úteis de 20 ms. Solução: `delay(loopIntervalMs)` no fim do loop, que traduz para `vTaskDelay()` e liberta o core para a idle task.
+
+### Adicionado
+- Comando Serial `s`: imprime estatísticas em tempo real (uso de CPU por task, stack watermark, heap livre + mínimo histórico) via `uxTaskGetSystemState()`. Depende de `configGENERATE_RUN_TIME_STATS=1` (default no ESP32-Arduino recente); mensagem informativa se estiver desactivado.
+
+### Notas
+- Sem alterações funcionais no controlo dos servos.
+- Espera-se ver, na saída de `s`, `IDLE1` perto de 99% em vez dos ~3% da v2.1.0 quando ninguém está a mexer.
+
 ## [2.1.0] : 2026-08-19
 
 ### Adicionado
