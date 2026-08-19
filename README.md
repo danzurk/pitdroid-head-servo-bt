@@ -1,19 +1,20 @@
-# PitDroid Head Servo BT — Guia de Instalação
+# PitDroid Head Servo BT
 
-Controle de 2 servos (eixo X e Y) via controle de videogame Bluetooth, rodando em ESP32.
+Controle de 2 servos (eixo X e Y) da cabeça do PitDroid via gamepad Bluetooth, rodando em ESP32.
+
+**Versão atual: 2.0.0** (ver [CHANGELOG.md](CHANGELOG.md)). Esta versão tem alterações **breaking** face à 1.x: migrou para a API nova do Bluepad32 (≥ 4.0), o ficheiro `.ino` foi renomeado, e `forgetBluetoothKeys()` deixou de ser chamado no boot. Se vinhas da 1.x, atualiza o core Bluepad32 no Boards Manager antes de compilar.
 
 ---
 
 ## 1. Arduino IDE
 
-Baixe e instale o Arduino IDE 2.x:
-https://www.arduino.cc/en/software
+Baixa e instala o Arduino IDE 2.x: https://www.arduino.cc/en/software
 
 ---
 
 ## 2. Adicionar suporte ao ESP32 com Bluepad32
 
-O Bluepad32 substitui o core padrão do ESP32, por isso é instalado como uma placa separada — não pelo gerenciador de bibliotecas comum.
+O Bluepad32 substitui o core padrão do ESP32; instala-se como placa separada, não pelo gestor de bibliotecas comum.
 
 ### 2.1 Abrir preferências
 
@@ -21,25 +22,23 @@ O Bluepad32 substitui o core padrão do ESP32, por isso é instalado como uma pl
 
 ### 2.2 Adicionar URL do board manager
 
-No campo **Additional boards manager URLs**, adicione:
+No campo **Additional boards manager URLs**, adiciona:
 
 ```
 https://raw.githubusercontent.com/ricardoquesada/esp32-arduino-lib-builder/master/bluepad32_files/package_esp32_bluepad32_index.json
 ```
 
-Se já existir outra URL, separe com vírgula.
-
-Clique em **OK**.
+Se já existir outra URL, separa com vírgula. Clica em **OK**.
 
 ### 2.3 Instalar a placa
 
 `Tools → Board → Boards Manager`
 
-Busque: `esp32 bluepad32`
+Procura: `esp32 bluepad32`
 
-Instale: **ESP32 + Bluepad32** (de Ricardo Quesada)
+Instala: **ESP32 + Bluepad32** de Ricardo Quesada, **versão 4.0 ou superior** (a v2.0.0 deste projeto exige a API nova, `ControllerPtr`).
 
-> Não instale o "ESP32 by Espressif" junto — use apenas o Bluepad32 para este projeto.
+> Não instales o "ESP32 by Espressif" em conjunto; usa apenas o Bluepad32 para este projeto.
 
 ### 2.4 Selecionar a placa correta
 
@@ -51,9 +50,9 @@ Instale: **ESP32 + Bluepad32** (de Ricardo Quesada)
 
 `Sketch → Include Library → Manage Libraries` (ou `Ctrl + Shift + I`)
 
-Busque: `ESP32Servo`
+Procura: `ESP32Servo`
 
-Instale: **ESP32Servo** de Kevin Harrington / John K. Bennett
+Instala: **ESP32Servo** de Kevin Harrington / John K. Bennett.
 
 ---
 
@@ -66,9 +65,9 @@ Instale: **ESP32Servo** de Kevin Harrington / John K. Bennett
 | CPU Frequency | 240MHz |
 | Flash Size | 4MB |
 | Partition Scheme | Default 4MB with spiffs |
-| Port | COMx (porta do seu ESP32) |
+| Port | COMx (porta do teu ESP32) |
 
-Para descobrir a porta: conecte o ESP32 e veja qual COM aparece em `Tools → Port`.
+Para descobrir a porta: liga o ESP32 e vê qual COM aparece em `Tools → Port`.
 
 ---
 
@@ -79,53 +78,78 @@ Para descobrir a porta: conecte o ESP32 e veja qual COM aparece em `Tools → Po
 | Vertical (eixo Y) | GPIO 23 |
 | Horizontal (eixo X) | GPIO 22 |
 
-Alimentação dos servos: use fonte externa 5V com GND comum ao ESP32. Não alimente servos direto pelo pino 3.3V/5V do ESP32.
+Alimentação dos servos: usa fonte externa 5V com GND comum ao ESP32. Não alimentes servos diretamente pelo pino 3.3V/5V do ESP32.
 
 ---
 
 ## 6. Primeiro upload
 
-1. Abra `PitDroid_Nano_LEDS.ino` no Arduino IDE
-2. Conecte o ESP32 via USB
-3. Selecione a porta em `Tools → Port`
-4. Clique em **Upload** (→)
-5. Abra o Serial Monitor (`Ctrl + Shift + M`) em **115200 baud**
-6. Você verá: `PitDroid pronto. Aguardando controle BT...`
+1. Abre `PitDroid_Head.ino` no Arduino IDE (na v1.x o ficheiro chamava-se `PitDroid_Nano_LEDS.ino`).
+2. Liga o ESP32 via USB.
+3. Seleciona a porta em `Tools → Port`.
+4. Clica em **Upload** (→).
+5. Abre o Serial Monitor (`Ctrl + Shift + M`) em **115200 baud**.
+6. Vais ver: `PitDroid v2.0.0 pronto. Aguardando controle BT... ('f' limpa pareamentos)`
+
+> O nome da pasta que contém o `.ino` tem de coincidir com o nome do próprio `.ino` (regra do Arduino IDE). Se clonaste este repositório com o nome padrão (`pitdroid-head-servo-bt`), o IDE vai pedir para criar uma pasta chamada `PitDroid_Head`; aceita e move o ficheiro.
 
 ---
 
 ## 7. Parear o controle
 
-O Bluepad32 suporta controles PS4, PS5, Xbox, Nintendo Switch Pro e genéricos BT.
+O Bluepad32 suporta PS4, PS5, Xbox, Nintendo Switch Pro e genéricos BT.
 
-1. Coloque o controle em modo de pareamento
-2. O ESP32 detecta automaticamente — sem necessidade de pareamento manual pelo celular
-3. Ao conectar, o Serial Monitor exibe: `Controle conectado!`
-4. LED do jogador 1 acende no controle
+1. Põe o controle em modo de pareamento.
+2. O ESP32 deteta automaticamente; não precisas de parear pelo telemóvel.
+3. Ao conectar, o Serial Monitor mostra: `Controle 1 conectado.`
+4. LED do jogador 1 acende no controle.
 
-> Na primeira conexão após ligar o ESP32, o pareamento pode levar alguns segundos.
+> Na primeira ligação após arrancar o ESP32, o pareamento pode demorar alguns segundos.
+>
+> A partir da v2.0.0 o pareamento é **persistido** entre reinícios. Para forçar novo pareamento (ex.: trocar de comando), envia `f` pelo Serial Monitor.
 
 ---
 
-## 8. Ajustes de comportamento
+## 8. Comandos via Serial
 
-No arquivo `.ino`, as constantes abaixo controlam o movimento:
+| Tecla | Ação |
+|---|---|
+| `f` | Apaga chaves BT armazenadas; obriga a novo pareamento. |
+| `c` | Imprime os ângulos atuais dos dois servos. |
+
+---
+
+## 9. Ajustes de comportamento
+
+No ficheiro `.ino`, as constantes abaixo controlam o movimento:
 
 ```cpp
-const int deadZone    = 50;    // zona morta do joystick (0–512)
-const int maxAngle    = 135;   // limite máximo dos servos em graus
-const int minAngle    = 45;    // limite mínimo dos servos em graus
-const float speedFactor = 0.05f; // velocidade de resposta (0.01 = lento, 0.1 = rápido)
+constexpr int   deadZone     = 50;      // zona morta do joystick (0..512)
+constexpr float maxAngle     = 135.0f;  // limite máximo em graus
+constexpr float minAngle     = 45.0f;   // limite mínimo em graus
+constexpr float speedFactor  = 0.05f;   // 0.01 lento, 0.1 rápido
+constexpr int   servoMinPulseUs = 500;  // ajustar conforme datasheet
+constexpr int   servoMaxPulseUs = 2500;
 ```
+
+Nota: na v1.x os ângulos eram inteiros, o que criava uma "zona morta escondida" perto do limite (movimentos pequenos truncavam para zero). Na v2.0.0 são mantidos em `float` internamente e só arredondados na escrita ao servo.
 
 ---
 
-## 9. Solução de problemas
+## 10. Solução de problemas
 
 | Sintoma | Causa provável | Solução |
 |---|---|---|
-| Erro de compilação `GamepadPtr` | Bluepad32 não instalado como core | Refazer passo 2 |
-| Servo oscilando sem tocar no joystick | `deadZone` baixo | Aumentar para 80–100 |
-| Servo não chega ao limite desejado | `maxAngle`/`minAngle` incorretos | Ajustar conforme o servo físico |
-| Controle não conecta | Cache BT antigo | `BP32.forgetBluetoothKeys()` já está no código — religar o ESP32 |
-| Porta COM não aparece | Driver ausente | Instalar driver CP210x ou CH340 conforme o chip USB do seu ESP32 |
+| Erro `ControllerPtr does not name a type` | Bluepad32 desatualizado (< 4.0) | Atualizar core Bluepad32 no Boards Manager. |
+| Erro `GamepadPtr does not name a type` | Estás a usar código v1.x com Bluepad32 novo | Faz `git pull`; usa `PitDroid_Head.ino` da v2.0.0. |
+| Servo oscila sem tocar no joystick | `deadZone` demasiado baixo | Aumenta para 80..100. |
+| Servo não chega ao limite desejado | `maxAngle`/`minAngle` incorretos | Ajusta aos limites físicos do teu servo. |
+| Servo bate no fim de curso ou faz jitter | Pulsos fora do range do servo | Reduz `servoMinPulseUs`/`servoMaxPulseUs` conforme datasheet (ex.: 1000..2000). |
+| Controle não conecta | Cache BT antigo | Envia `f` pelo Serial Monitor para limpar chaves BT. |
+| Porta COM não aparece | Driver ausente | Instalar driver CP210x ou CH340 conforme o chip USB do ESP32. |
+
+---
+
+## Créditos e licença
+
+Autor: [danzurk](https://github.com/danzurk). Repositório: [pitdroid-head-servo-bt](https://github.com/danzurk/pitdroid-head-servo-bt).
