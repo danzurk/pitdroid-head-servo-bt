@@ -49,7 +49,7 @@ def smooth_damp(current, target, vel, smooth_t=SMOOTH_TIME, step=SERVO_DT):
 def stick_to_angle(stick):
     """Mapeia stick (-512..511) com dead zone linear -> [minAngle..maxAngle]."""
     center = (MAX_ANGLE + MIN_ANGLE) * 0.5
-    if abs(stick) < DEAD_ZONE:
+    if abs(stick) <= DEAD_ZONE:
         return center
     sign = 1.0 if stick > 0 else -1.0
     norm = (stick - sign * DEAD_ZONE) / (512.0 - DEAD_ZONE)
@@ -59,7 +59,7 @@ def stick_to_angle(stick):
 
 def stick_to_velocity(stick):
     """Mapeia stick com easing quadratico -> velocidade em graus/s."""
-    if abs(stick) < DEAD_ZONE:
+    if abs(stick) <= DEAD_ZONE:
         return 0.0
     normalized = stick / 512.0
     eased = normalized * abs(normalized)

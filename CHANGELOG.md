@@ -2,6 +2,23 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/), versionamento [SemVer](https://semver.org/).
 
+## [2.3.2] : 2026-08-19
+
+Segunda ronda de code review descobriu dois bugs adicionais e uma inconsistência subtil apanhada pela suite de testes.
+
+### Corrigido
+- **Dead-hand on disconnect** (medio): `servoTask` mantinha os últimos `stickX`/`stickY` como estado local. Se o gamepad desconectasse com o stick empurrado (`BP32.update()` deixa de gerar novos EVT_STICK), a cabeça ficava presa na última posição alvo (MODE_ABSOLUTE) ou continuava a rodar até saturar (MODE_INCREMENTAL). Fix: `inputTask` verifica activamente `myControllers[]` a cada tick; se nenhum estiver conectado, publica `EVT_STICK(0,0)` → cabeça regressa ao centro / pára.
+- **Verificação de erro de `xTaskCreate` estava efectivamente desactivada** (medio, ironicamente introduzida na v2.3.1 *como* fix de hardening): `BaseType_t ok &= xTaskCreate...` fazia AND bit-a-bit; `errCOULD_NOT_ALLOCATE_REQUIRED_MEMORY = -1` (todos os bits a 1) não zerava `ok`. Fix: comparação explícita `!= pdPASS` por retorno, com mensagem de erro identificando qual task falhou.
+- **Inconsistência de dead zone entre `stickToAngle` e `stickToVelocity`** (baixo, apanhado pelos testes): ambas usavam `abs(stick) < deadZone`, mas `stickToAngle` retornava centro em `|stick| == deadZone` por coincidência algébrica enquanto `stickToVelocity` já tinha um degrau de ~2.15°/s exactamente na fronteira. Alinhado para `<=` em ambos.
+
+### Adicionado
+- 14 testes unitários adicionais (41 no total). Nova cobertura:
+  - Fronteiras exactas da dead zone em ambas as funções de mapeamento.
+  - Ausência de NaN/Inf em toda a gama de entrada.
+  - `smoothDamp` com transição de negativo para positivo, alvos minúsculos, steps grandes, alvos móveis.
+  - Interpolação linear-ish sem descontinuidades entre deadzone e ±512.
+  - Cenário completo de recuperação do "dead-hand" após publicar stick=0.
+
 ## [2.3.1] : 2026-08-19
 
 Patch de correcção. Descoberto por code review + suite de testes que veio junto.

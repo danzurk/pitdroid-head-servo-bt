@@ -223,5 +223,147 @@ def constrain_local(v, lo, hi):
     return max(lo, min(hi, v))
 
 
+# =============================================================================
+# Extra: edge cases e cenarios que quase apanharam bugs
+# =============================================================================
+
+class TestStickToAngleEdgeCases(unittest.TestCase):
+    """Casos de fronteira que apanharam bugs no passado."""
+
+    def test_intermediate_smoothly_interpolated(self):
+        # Valores entre deadZone e 512 devem interpolar sem descontinuidades
+        angles = [stick_to_angle(s) for s in range(DEAD_ZONE + 1, 513, 20)]
+        # Diferencas consecutivas devem ser aproximadamente constantes
+        diffs = [angles[i+1] - angles[i] for i in range(len(angles) - 1)]
+        # Variacao maxima entre diffs consecutivas < 10% da diff media
+        avg_diff = sum(diffs) / len(diffs)
+        max_dev = max(abs(d - avg_diff) for d in diffs)
+        self.assertLess(max_dev / avg_diff, 0.10,
+                        msg=f"interpolacao nao-linear detectada; diffs={diffs}")
+
+    def test_stick_at_exactly_negative_512(self):
+        self.assertAlmostEqual(stick_to_angle(-512), MIN_ANGLE, places=5)
+
+    def test_stick_output_never_nan_or_inf(self):
+        for s in (-9999, -1000, -513, -100, 0, 100, 513, 1000, 9999):
+            angle = stick_to_angle(s)
+            self.assertFalse(math.isnan(angle), f"NaN em stick={s}")
+            self.assertFalse(math.isinf(angle), f"Inf em stick={s}")
+
+
+class TestStickToVelocityEdgeCases(unittest.TestCase):
+
+    def test_at_deadzone_exact_returns_zero(self):
+        self.assertEqual(stick_to_velocity(DEAD_ZONE), 0.0)
+        self.assertEqual(stick_to_velocity(-DEAD_ZONE), 0.0)
+
+    def test_just_beyond_deadzone_nonzero(self):
+        # Fora da dead zone deve dar velocidade nao-zero (embora pequena)
+        v = stick_to_velocity(DEAD_ZONE + 1)
+        self.assertGreater(v, 0.0)
+        # E deve ser bastante mais pequena que a maxima
+        self.assertLess(v, stick_to_velocity(512) * 0.01)
+
+    def test_never_nan_or_inf(self):
+        for s in (-9999, -513, -100, 0, 100, 513, 9999):
+            v = stick_to_velocity(s)
+            self.assertFalse(math.isnan(v), f"NaN em stick={s}")
+            self.assertFalse(math.isinf(v), f"Inf em stick={s}")
+
+    def test_saturation_input_matches_512(self):
+        # Valores acima de 512 nao aumentam mais (nao ha upper bound explicito
+        # mas testamos que o resultado se mantem finito e crescente)
+        v_512 = stick_to_velocity(512)
+        v_1000 = stick_to_velocity(1000)
+        # Pode continuar a crescer (formula nao satura), mas nunca deve
+        # explodir absurdamente
+        self.assertLess(v_1000 / v_512, 5.0)
+
+
+class TestSmoothDampEdgeCases(unittest.TestCase):
+
+    def test_negative_to_positive_target(self):
+        current, vel = -50.0, 0.0
+        for _ in range(200):
+            current, vel = smooth_damp(current, 50.0, vel)
+        self.assertAlmostEqual(current, 50.0, places=1)
+
+    def test_tiny_target_change(self):
+        # Mover de 90 para 90.01 deve funcionar sem oscilacao
+        current, vel = 90.0, 0.0
+        for _ in range(100):
+            current, vel = smooth_damp(current, 90.01, vel)
+        self.assertAlmostEqual(current, 90.01, places=3)
+
+    def test_large_step_still_stable(self):
+        # Um step 5x maior do que o normal (100ms em vez de 20ms)
+        current, vel = 0.0, 0.0
+        for _ in range(50):
+            current, vel = smooth_damp(current, 100.0, vel, step=0.1)
+        # Deve convergir sem explodir; pode haver algum overshoot com step grande
+        self.assertGreater(current, 90.0)
+        self.assertLess(abs(current), 200.0)
+
+    def test_moving_target(self):
+        # Alvo que se move continuamente; sistema deve seguir com atraso mas
+        # sem instabilidade
+        current, vel = 0.0, 0.0
+        max_seen = 0.0
+        for step_i in range(200):
+            target = step_i * 0.5  # rampa
+            current, vel = smooth_damp(current, target, vel)
+            max_seen = max(max_seen, abs(current - target))
+        # O atraso deve ser limitado (proporcional a smoothTime)
+        self.assertLess(max_seen, 30.0)
+
+    def test_reset_vel_after_mode_toggle(self):
+        # Cenario: cabeca a mover, utilizador toggla o modo -> velocidade e
+        # reset. Simulamos criando novo filtro com vel=0.
+        current = 100.0
+        vel_before = 45.0  # como se estivesse a mover activamente
+        # Simular "mode toggle": zerar vel
+        vel_after = 0.0
+        # Novo alvo, mesma current
+        new_target = 90.0
+        c1, _ = smooth_damp(current, new_target, vel_before)
+        c2, _ = smooth_damp(current, new_target, vel_after)
+        # Com vel != 0 (arrastando), a trajectoria e diferente da vel=0.
+        # Verifica que o reset efectivamente muda a trajectoria.
+        self.assertNotAlmostEqual(c1, c2, places=2)
+
+
+class TestDeadHandRecoveryScenario(unittest.TestCase):
+    """
+    Cenario do bug A da v2.3.2: gamepad desconecta com stick empurrado.
+    Antes do fix, servoTask continuava a usar ultima stick position; depois
+    do fix, inputTask envia (0,0) e cabeca regressa ao centro.
+    """
+
+    def test_absolute_mode_returns_to_center_after_zero_stick(self):
+        # Simula: cabeca estava em MAX_ANGLE, agora stick=0 (forcado por fix)
+        angle = MAX_ANGLE
+        vel = 0.0
+        target_after_disconnect = stick_to_angle(0)  # centro
+        for _ in range(200):
+            angle, vel = smooth_damp(angle, target_after_disconnect, vel)
+        self.assertAlmostEqual(angle, 90.0, places=1,
+                               msg="dead-hand fix nao regressa ao centro")
+
+    def test_incremental_mode_stops_after_zero_stick(self):
+        # Simula: cabeca em movimento incremental, gamepad desconecta,
+        # stick agora e 0 -> target_vel = 0 -> vel smooth_damp para 0.
+        angle = 100.0
+        vel = 100.0  # em movimento activo
+        target_vel = stick_to_velocity(0)
+        self.assertEqual(target_vel, 0.0)
+        vel_damp = 0.0
+        for _ in range(200):
+            vel, vel_damp = smooth_damp(vel, target_vel, vel_damp)
+            angle = constrain_local(angle + vel * (SERVO_TICK_MS / 1000.0),
+                                     MIN_ANGLE, MAX_ANGLE)
+        # Velocidade deve ter descido a essencialmente zero
+        self.assertAlmostEqual(vel, 0.0, places=2)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

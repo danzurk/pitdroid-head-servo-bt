@@ -1,13 +1,15 @@
-// PitDroid Head v2.3.1
+// PitDroid Head v2.3.2
 // Controle de servos + LEDs NeoPixel dos olhos do PitDroid via gamepad BT em ESP32.
 // Requer: ESP32Servo + Bluepad32 >= 4.0 + Adafruit_NeoPixel
 //
-// v2.3.1 = correcao de bug + hardening:
-//   - Separa servoStickQueue (depth 1, overwrite) de servoControlQueue (depth 4,
-//     FIFO). Antes, EVT_MODE_TOGGLE ia para a mesma queue que EVT_STICK e era
-//     silenciosamente descartado pelo xQueueOverwrite -> comando 'm' era fiavel.
-//   - Reset de prevBtn[] em onDisconnectedController.
-//   - Logs de erro se xTaskCreatePinnedToCore falhar.
+// v2.3.2 = mais dois bugs corrigidos (descoberto em 2a ronda de code review):
+//   - dead-hand on disconnect: se o gamepad desconectava com stick empurrado,
+//     servoTask continuava a usar o ultimo valor -> cabeca ficava presa na
+//     posicao/direccao. Fix: inputTask forca EVT_STICK(0,0) quando nao ha
+//     controle conectado.
+//   - verificacao de erro de xTaskCreate estava efectivamente desactivada:
+//     ok &= (retorno -1) mantinha ok em pdPASS por AND bit-a-bit. Fix:
+//     comparacao explicita com pdPASS por task.
 
 #include <ESP32Servo.h>
 #include <Bluepad32.h>
@@ -94,9 +96,13 @@ static float smoothDamp(float current, float target, float& vel, float smoothT, 
   return target + (change + temp) * exp_;
 }
 
+// Dead zone e inclusiva: |stick| <= deadZone conta como zona morta.
+// (v2.3.1 usava <, mas stickToAngle dava centro por coincidencia algebrica e
+// stickToVelocity dava um degrau de ~2 graus/s exactamente no deadZone. Agora
+// ambos zero-em na fronteira.)
 static float stickToAngle(int stick) {
   float center = (maxAngle + minAngle) * 0.5f;
-  if (abs(stick) < deadZone) return center;
+  if (abs(stick) <= deadZone) return center;
   float sign = (stick > 0) ? 1.0f : -1.0f;
   float norm = (stick - sign * deadZone) / (512.0f - deadZone);
   norm = constrain(norm, -1.0f, 1.0f);
@@ -104,7 +110,7 @@ static float stickToAngle(int stick) {
 }
 
 static float stickToVelocity(int stick) {
-  if (abs(stick) < deadZone) return 0.0f;
+  if (abs(stick) <= deadZone) return 0.0f;
   float normalized = stick / 512.0f;
   float eased = normalized * fabsf(normalized);
   return eased * (maxAngle - minAngle) * speedFactor * (1000.0f / servoTickMs);
@@ -176,6 +182,23 @@ void inputTask(void*) {
         break;  // so o primeiro slot activo pilota
       }
     }
+
+    // Fix dead-hand on disconnect: verifica activamente se ha algum controle
+    // conectado, independente de BP32.update() ter dados novos. Se nao ha,
+    // forca stick neutro -> cabeca regressa ao centro (MODE_ABSOLUTE) ou para
+    // (MODE_INCREMENTAL).
+    bool anyConnected = false;
+    for (int i = 0; i < BP32_MAX_GAMEPADS; i++) {
+      if (myControllers[i] && myControllers[i]->isConnected()) {
+        anyConnected = true;
+        break;
+      }
+    }
+    if (!anyConnected) {
+      Event zeroStick = { EVT_STICK, 0, 0 };
+      xQueueOverwrite(servoStickQueue, &zeroStick);
+    }
+
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(inputTickMs));
   }
 }
@@ -451,16 +474,19 @@ void setup() {
   }
 
   // Todas as tasks no Core 1; Core 0 fica com o stack BT do Bluepad32.
-  BaseType_t ok = pdPASS;
-  ok &= xTaskCreatePinnedToCore(inputTask, "inputTask", 4096, nullptr, 3, nullptr, 1);
-  ok &= xTaskCreatePinnedToCore(servoTask, "servoTask", 4096, nullptr, 3, nullptr, 1);
-  ok &= xTaskCreatePinnedToCore(ledTask,   "ledTask",   4096, nullptr, 2, nullptr, 1);
-  if (ok != pdPASS) {
-    Serial.println("ERRO: falha a criar tasks. Halted.");
+  // NOTA: xTaskCreatePinnedToCore devolve pdPASS (1) ou -1 em falha; um AND
+  // bit-a-bit nao os distingue (-1 tem todos os bits a 1). Comparar cada
+  // retorno explicitamente com pdPASS.
+  BaseType_t r1 = xTaskCreatePinnedToCore(inputTask, "inputTask", 4096, nullptr, 3, nullptr, 1);
+  BaseType_t r2 = xTaskCreatePinnedToCore(servoTask, "servoTask", 4096, nullptr, 3, nullptr, 1);
+  BaseType_t r3 = xTaskCreatePinnedToCore(ledTask,   "ledTask",   4096, nullptr, 2, nullptr, 1);
+  if (r1 != pdPASS || r2 != pdPASS || r3 != pdPASS) {
+    Serial.printf("ERRO: falha a criar tasks (input=%ld servo=%ld led=%ld). Halted.\n",
+                  (long)r1, (long)r2, (long)r3);
     while (true) delay(1000);
   }
 
-  Serial.println("PitDroid v2.3.1 pronto. Aguardando controle BT...");
+  Serial.println("PitDroid v2.3.2 pronto. Aguardando controle BT...");
   Serial.println("Serial: 'f' BT, 'c' estado, 'm' modo servos, 'l' cicla LED, 's' stats");
   Serial.println("Botoes: A=OFF  B=FIRE  X=RED_PULSE  Y=STATIC_GREEN");
 }

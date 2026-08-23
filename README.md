@@ -2,7 +2,7 @@
 
 Controle de 2 servos (eixo X e Y) da cabeça do PitDroid via gamepad Bluetooth, rodando em ESP32.
 
-**Versão atual: 2.3.1** (ver [CHANGELOG.md](CHANGELOG.md)). Patch da 2.3.0 (refactor FreeRTOS): corrige bug em que o comando Serial `m` era engolido pela queue de sticks; adiciona verificação de erro na criação de tasks; adiciona [suite de testes unitários](tests/) em Python. Racional arquitectural em [`docs/lessons-learned.md`](docs/lessons-learned.md).
+**Versão atual: 2.3.2** (ver [CHANGELOG.md](CHANGELOG.md)). Patch: fix do "dead-hand on disconnect" (cabeça ficava presa se o gamepad desconectasse com stick empurrado), fix da verificação de erro de `xTaskCreate` que estava efectivamente desactivada, e alinhamento da fronteira da dead zone entre `stickToAngle` e `stickToVelocity`. 41 testes unitários no total (ver [tests/](tests/)).
 
 A **2.0.0** (base desta série) tem alterações **breaking** face à 1.x: migrou para a API nova do Bluepad32 (≥ 4.0), o ficheiro `.ino` foi renomeado, e `forgetBluetoothKeys()` deixou de ser chamado no boot. Se vinhas da 1.x, atualiza o core Bluepad32 no Boards Manager antes de compilar.
 
