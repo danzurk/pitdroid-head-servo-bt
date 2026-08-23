@@ -2,6 +2,24 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/), versionamento [SemVer](https://semver.org/).
 
+## [2.3.1] : 2026-08-19
+
+Patch de correcção. Descoberto por code review + suite de testes que veio junto.
+
+### Corrigido
+- **Comando Serial `m` era fiavel apenas por sorte.** `EVT_MODE_TOGGLE` era enviado para a mesma queue que `EVT_STICK` (depth 1, semantica de overwrite). A 50 Hz de sticks, o toggle era quase sempre sobrescrito antes de o `servoTask` o ler. Fix: separar em duas queues:
+  - `servoStickQueue` (depth 1, overwrite) para sticks.
+  - `servoControlQueue` (depth 4, FIFO) para MODE_TOGGLE e eventos discretos futuros.
+- **Estado de botões arrastava entre pareamentos.** Se um botão fosse largado só depois do controle desconectar, o `prevBtn[]` do `inputTask` mantinha o estado pressionado; na reconexão, a primeira pressão desse botão não gerava edge. Fix: `onDisconnectedController` sinaliza `controllerStateStale`; `inputTask` limpa `prevBtn[]` na iteração seguinte.
+
+### Adicionado
+- **Verificação de erro** na criação de queues e tasks no `setup()`. Em RAM baixa, antes falhava silenciosamente; agora halta com mensagem no Serial.
+- **Suite de testes unitários** em Python (`tests/`) para as funções matemáticas puras (`smooth_damp`, `stick_to_angle`, `stick_to_velocity`). 27 testes cobrindo continuidade, monotonia, saturação, simetria, convergência sem overshoot, cenários integrados. Correr:
+  ```
+  python tests/run_tests.py
+  ```
+  A portagem Python é mantida em sincronia manual com o `.ino` (nota no topo dos ficheiros).
+
 ## [2.3.0] : 2026-08-19
 
 Refactor arquitectural. Comportamento externo idêntico à v2.2.1; baseline limpa para adicionar áudio na v2.4.0.

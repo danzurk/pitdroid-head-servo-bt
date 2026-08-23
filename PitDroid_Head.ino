@@ -1,10 +1,13 @@
-// PitDroid Head v2.3.0
+// PitDroid Head v2.3.1
 // Controle de servos + LEDs NeoPixel dos olhos do PitDroid via gamepad BT em ESP32.
 // Requer: ESP32Servo + Bluepad32 >= 4.0 + Adafruit_NeoPixel
 //
-// v2.3.0 = refactor arquitectural: tres tasks FreeRTOS (inputTask, servoTask,
-// ledTask) comunicam por queues de eventos. Comportamento externo identico a
-// v2.2.1; baseline limpa para a v2.4.0 (audioTask + DFPlayer).
+// v2.3.1 = correcao de bug + hardening:
+//   - Separa servoStickQueue (depth 1, overwrite) de servoControlQueue (depth 4,
+//     FIFO). Antes, EVT_MODE_TOGGLE ia para a mesma queue que EVT_STICK e era
+//     silenciosamente descartado pelo xQueueOverwrite -> comando 'm' era fiavel.
+//   - Reset de prevBtn[] em onDisconnectedController.
+//   - Logs de erro se xTaskCreatePinnedToCore falhar.
 
 #include <ESP32Servo.h>
 #include <Bluepad32.h>
@@ -72,8 +75,12 @@ Adafruit_NeoPixel stripCenter(1, ledPinCenter, NEO_GRB + NEO_KHZ800);
 
 ControllerPtr myControllers[BP32_MAX_GAMEPADS];
 
-QueueHandle_t servoEventQueue;   // profundidade 1 (so o mais recente stick interessa)
-QueueHandle_t ledEventQueue;     // profundidade 8
+// Duas queues separadas para o servoTask evitam o bug em que MODE_TOGGLE era
+// perdido pelo overwrite. Stick queue e depth-1 overwrite (so o valor mais
+// recente interessa); control queue e FIFO depth 4 para eventos discretos.
+QueueHandle_t servoStickQueue;   // profundidade 1, overwrite
+QueueHandle_t servoControlQueue; // profundidade 4, FIFO
+QueueHandle_t ledEventQueue;     // profundidade 8, FIFO
 
 // -----------------------------------------------------------------------------
 // SmoothDamp criticamente amortecido (Game Programming Gems 4).
@@ -118,10 +125,15 @@ void onConnectedController(ControllerPtr ctl) {
   Serial.println("Slots de controle cheios; nova conexao ignorada.");
 }
 
+// Flag sinalizada pelos callbacks; inputTask limpa prevBtn na sua proxima
+// iteracao para nao arrastar estado entre controllers.
+static volatile bool controllerStateStale = false;
+
 void onDisconnectedController(ControllerPtr ctl) {
   for (int i = 0; i < BP32_MAX_GAMEPADS; i++) {
     if (myControllers[i] == ctl) {
       myControllers[i] = nullptr;
+      controllerStateStale = true;
       Serial.printf("Controle %d desconectado.\n", i + 1);
       return;
     }
@@ -136,16 +148,23 @@ void inputTask(void*) {
   bool prevBtn[4] = { false, false, false, false };
 
   for (;;) {
+    // Se um controller desconectou desde o ultimo tick, apaga edges pendentes
+    // para nao arrastar estado entre pareamentos.
+    if (controllerStateStale) {
+      for (int j = 0; j < 4; j++) prevBtn[j] = false;
+      controllerStateStale = false;
+    }
+
     if (BP32.update()) {
       for (int i = 0; i < BP32_MAX_GAMEPADS; i++) {
         ControllerPtr ctl = myControllers[i];
         if (!ctl || !ctl->isConnected() || !ctl->hasData()) continue;
 
-        // Sticks -> servoTask (overwrite: so o valor mais recente interessa)
+        // Sticks -> servoStickQueue (overwrite: so o valor mais recente interessa)
         Event stickEvt = { EVT_STICK, ctl->axisX(), ctl->axisY() };
-        xQueueOverwrite(servoEventQueue, &stickEvt);
+        xQueueOverwrite(servoStickQueue, &stickEvt);
 
-        // Botoes A/B/X/Y -> ledTask (edge de subida)
+        // Botoes A/B/X/Y -> ledEventQueue (edge de subida)
         bool btn[4] = { ctl->a(), ctl->b(), ctl->x(), ctl->y() };
         for (int j = 0; j < 4; j++) {
           if (btn[j] && !prevBtn[j]) {
@@ -177,11 +196,16 @@ void servoTask(void*) {
 
   Event evt;
   for (;;) {
-    while (xQueueReceive(servoEventQueue, &evt, 0) == pdTRUE) {
+    // Drena stick (depth 1, so o mais recente interessa)
+    if (xQueueReceive(servoStickQueue, &evt, 0) == pdTRUE) {
       if (evt.type == EVT_STICK) {
         stickX = evt.a;
         stickY = evt.b;
-      } else if (evt.type == EVT_MODE_TOGGLE) {
+      }
+    }
+    // Drena todos os eventos de controlo (mode toggle etc)
+    while (xQueueReceive(servoControlQueue, &evt, 0) == pdTRUE) {
+      if (evt.type == EVT_MODE_TOGGLE) {
         mode = (mode == MODE_ABSOLUTE) ? MODE_INCREMENTAL : MODE_ABSOLUTE;
         posDampVelV = posDampVelH = 0.0f;
         velDampVelV = velDampVelH = 0.0f;
@@ -388,7 +412,7 @@ void handleSerialCommands() {
                   ledNames[sharedState.ledMode]);
   } else if (c == 'm' || c == 'M') {
     Event evt = { EVT_MODE_TOGGLE, 0, 0 };
-    xQueueSend(servoEventQueue, &evt, 0);
+    xQueueSend(servoControlQueue, &evt, 0);
   } else if (c == 's' || c == 'S') {
     printCpuStats();
   } else if (c == 'l' || c == 'L') {
@@ -418,15 +442,25 @@ void setup() {
   stripCenter.setBrightness(ledBrightness);
   stripCenter.show();
 
-  servoEventQueue = xQueueCreate(1, sizeof(Event));   // overwrite: so o mais recente
-  ledEventQueue   = xQueueCreate(8, sizeof(Event));
+  servoStickQueue   = xQueueCreate(1, sizeof(Event));   // overwrite: so o mais recente
+  servoControlQueue = xQueueCreate(4, sizeof(Event));
+  ledEventQueue     = xQueueCreate(8, sizeof(Event));
+  if (!servoStickQueue || !servoControlQueue || !ledEventQueue) {
+    Serial.println("ERRO: falha a criar queues; heap insuficiente. Halted.");
+    while (true) delay(1000);
+  }
 
   // Todas as tasks no Core 1; Core 0 fica com o stack BT do Bluepad32.
-  xTaskCreatePinnedToCore(inputTask, "inputTask", 4096, nullptr, 3, nullptr, 1);
-  xTaskCreatePinnedToCore(servoTask, "servoTask", 4096, nullptr, 3, nullptr, 1);
-  xTaskCreatePinnedToCore(ledTask,   "ledTask",   4096, nullptr, 2, nullptr, 1);
+  BaseType_t ok = pdPASS;
+  ok &= xTaskCreatePinnedToCore(inputTask, "inputTask", 4096, nullptr, 3, nullptr, 1);
+  ok &= xTaskCreatePinnedToCore(servoTask, "servoTask", 4096, nullptr, 3, nullptr, 1);
+  ok &= xTaskCreatePinnedToCore(ledTask,   "ledTask",   4096, nullptr, 2, nullptr, 1);
+  if (ok != pdPASS) {
+    Serial.println("ERRO: falha a criar tasks. Halted.");
+    while (true) delay(1000);
+  }
 
-  Serial.println("PitDroid v2.3.0 pronto. Aguardando controle BT...");
+  Serial.println("PitDroid v2.3.1 pronto. Aguardando controle BT...");
   Serial.println("Serial: 'f' BT, 'c' estado, 'm' modo servos, 'l' cicla LED, 's' stats");
   Serial.println("Botoes: A=OFF  B=FIRE  X=RED_PULSE  Y=STATIC_GREEN");
 }
