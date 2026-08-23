@@ -2,6 +2,29 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/), versionamento [SemVer](https://semver.org/).
 
+## [2.3.0] : 2026-08-19
+
+Refactor arquitectural. Comportamento externo idêntico à v2.2.1; baseline limpa para adicionar áudio na v2.4.0.
+
+### Alterado
+- **Loop monolítico substituído por 3 tasks FreeRTOS** (todas em Core 1; Core 0 fica com o stack BT do Bluepad32):
+  - `inputTask` (prio 3, 50 Hz): lê gamepad, faz edge detection nos botões, publica eventos.
+  - `servoTask` (prio 3, 50 Hz): consome sticks e comandos de modo, corre SmoothDamp, escreve servos.
+  - `ledTask`   (prio 2, 60 Hz): consome eventos de botão e ciclos, corre state machine de animação.
+- **Comunicação por queues de eventos** em vez de estado global partilhado:
+  - `servoEventQueue` (depth 1, overwrite): último `EVT_STICK` + `EVT_MODE_TOGGLE`.
+  - `ledEventQueue`   (depth 8): `EVT_BUTTON_PRESS` e `EVT_LED_CYCLE`.
+- `loop()` reduzido a `handleSerialCommands()` + `delay(50)`. Toda a lógica passou para as tasks.
+- Comandos Serial `m` e `l` passaram a emitir eventos em vez de mutar estado directamente.
+
+### Adicionado
+- `struct SharedState` (volatile): snapshot legível pelo comando `c` sem precisar de mutex.
+- [`docs/lessons-learned.md`](docs/lessons-learned.md): consolidação de decisões arquitecturais e regras práticas (raízes no Radiation King).
+
+### Notas
+- **Novas entradas no output de `s`**: `inputTask`, `servoTask`, `ledTask`. Espera-se `loopTask` perto de 0%.
+- Base pronta para v2.4.0: adicionar `audioEventQueue` + `audioTask` no mesmo padrão.
+
 ## [2.2.1] : 2026-08-19
 
 ### Corrigido

@@ -2,7 +2,7 @@
 
 Controle de 2 servos (eixo X e Y) da cabeça do PitDroid via gamepad Bluetooth, rodando em ESP32.
 
-**Versão atual: 2.2.1** (ver [CHANGELOG.md](CHANGELOG.md)). Corrige o pino do LED central (`GPIO 7` → `GPIO 5`) para eliminar o conflito com a flash SPI em módulos ESP32-WROOM-32. Sem alterações funcionais face à 2.2.0.
+**Versão atual: 2.3.0** (ver [CHANGELOG.md](CHANGELOG.md)). Refactor arquitectural para tarefas FreeRTOS separadas (input / servo / LED) comunicando por queues de eventos. Comportamento externo idêntico à 2.2.1; baseline limpa para adicionar áudio na v2.4.0. Racional em [`docs/lessons-learned.md`](docs/lessons-learned.md).
 
 A **2.0.0** (base desta série) tem alterações **breaking** face à 1.x: migrou para a API nova do Bluepad32 (≥ 4.0), o ficheiro `.ino` foi renomeado, e `forgetBluetoothKeys()` deixou de ser chamado no boot. Se vinhas da 1.x, atualiza o core Bluepad32 no Boards Manager antes de compilar.
 
