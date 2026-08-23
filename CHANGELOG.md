@@ -2,6 +2,41 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/), versionamento [SemVer](https://semver.org/).
 
+## [2.4.0] : 2026-08-19
+
+Feature: **áudio via DFPlayer Mini** com padrão modular. Baseline em v2.3.3 (limpa, testada, 71 unit tests).
+
+### Adicionado
+- **Módulo `audio.h` / `audio.cpp`**: encapsula a lib `DFRobotDFPlayerMini` numa classe `AudioController`. Degradação graciosa: se `begin()` falhar (hardware não ligado ou SD sem MP3s), todas as chamadas ficam no-op e o resto do sketch continua a correr normalmente. Padrão pronto a replicar para futuros subsistemas (sensores, comms, etc).
+- **`config.h`**: constantes de configuração centralizadas (pinos, tuning, cadências). Fonte única de verdade partilhada pelo `.ino` e pelo módulo de áudio. Comment no topo lembra de sincronizar com `tests/pure_math.py`.
+- **`audioTask`** (Core 1, prio 2, 20 Hz): quarta task FreeRTOS, drena `audioEventQueue` e chama o `AudioController`.
+- **Nova queue** `audioEventQueue` (depth 8, FIFO) para `EVT_PLAY_TRACK`, `EVT_PLAY_LOOP`, `EVT_STOP_AUDIO`, `EVT_SET_VOLUME`.
+- **Mapeamento de 16 botões**:
+  - `A/B/X/Y` sozinhos → LED (como antes).
+  - `L1 + A/B/X/Y` → tracks 1-4 (Beep Curto, Beep Longo, R2D2 Feliz, R2D2 Triste).
+  - `D-Pad Up/Down/Left/Right` → tracks 5-8 (Movimento *).
+  - `R1` → track 10 (Confirmação); `L2` → 11 (Erro); `R2` → 12 (Sucesso).
+  - `Select` → 13 (Startup); `Start` → 14 (Shutdown).
+  - `L3` → loop 15 (Combate); `R3` → loop 16 (Patrulha).
+- **Novos comandos Serial** para bench-testing sem gamepad:
+  - `1`..`9`, `a`, `b`, `d`, `e`, `g` → toca tracks 1..16.
+  - `.` (ponto) → stop audio.
+  - `+` / `-` → volume ±2 (clampado a 0..30).
+- `printCpuStats` (`s`) agora inclui `audioTask`.
+- `c` inclui estado do áudio (READY/OFFLINE) e volume actual.
+
+### Dependência nova
+- **`DFRobotDFPlayerMini`** (instalar via Library Manager antes de compilar).
+
+### Notas
+- Volume default é 15/30 (metade). Bench-testing começa razoável; ajustar com `+/-` no Serial.
+- Se o DFPlayer não estiver fisicamente ligado ou o SD não tiver os MP3s numerados (`0001.mp3` a `0016.mp3` na pasta `/mp3/`), o sketch arranca com log "Audio OFFLINE" e continua a funcionar como v2.3.3 (só servos + LEDs).
+- Aplicar as lições do Radiation King antes de ligar (ver `docs/lessons-learned.md`):
+  - Fonte 5V/3A dedicada.
+  - Bulk cap 470-1000 µF + 10 µF + 100 nF no DFPlayer.
+  - VCC do DFPlayer em **5V** (não 3.3V), apesar do diagrama legacy.
+  - Resistor 1kΩ no TX ESP32 → RX DFPlayer.
+
 ## [2.3.3] : 2026-08-19
 
 Terceira ronda de code review + expansão da suite de testes. **Nenhum bug funcional novo encontrado** — sinal de convergência do baseline.

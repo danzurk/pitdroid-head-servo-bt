@@ -1,15 +1,15 @@
-// PitDroid Head v2.3.3
-// Controle de servos + LEDs NeoPixel dos olhos do PitDroid via gamepad BT em ESP32.
-// Requer: ESP32Servo + Bluepad32 >= 4.0 + Adafruit_NeoPixel
+// PitDroid Head v2.4.0
+// Controle de servos + LEDs NeoPixel + audio DFPlayer da cabeca do PitDroid
+// via gamepad BT em ESP32.
+// Requer: ESP32Servo + Bluepad32 >= 4.0 + Adafruit_NeoPixel + DFRobotDFPlayerMini
 //
-// v2.3.2 = mais dois bugs corrigidos (descoberto em 2a ronda de code review):
-//   - dead-hand on disconnect: se o gamepad desconectava com stick empurrado,
-//     servoTask continuava a usar o ultimo valor -> cabeca ficava presa na
-//     posicao/direccao. Fix: inputTask forca EVT_STICK(0,0) quando nao ha
-//     controle conectado.
-//   - verificacao de erro de xTaskCreate estava efectivamente desactivada:
-//     ok &= (retorno -1) mantinha ok em pdPASS por AND bit-a-bit. Fix:
-//     comparacao explicita com pdPASS por task.
+// v2.4.0 adiciona audio via DFPlayer Mini com padrao modular:
+//   - config.h: constantes centralizadas
+//   - audio.h/.cpp: AudioController encapsula o DFPlayer, degrada gracioso
+//     se hardware nao estiver ligado
+//   - audioTask: quarta task FreeRTOS, consome audioEventQueue
+//   - Mapeamento de botoes: L1 e modifier (L1+A/B/X/Y = som), D-Pad e outros
+//     botoes disparam sons directos; A/B/X/Y sozinhos continuam a mudar LED.
 
 #include <ESP32Servo.h>
 #include <Bluepad32.h>
@@ -18,39 +18,22 @@
 #include <freertos/task.h>
 #include <freertos/queue.h>
 
-// ---- Pinos ------------------------------------------------------------------
-constexpr int servoPinVertical   = 23;
-constexpr int servoPinHorizontal = 22;
-constexpr int ledPinRing         = 4;
-constexpr int ledPinCenter       = 5;   // era 7 ate v2.2.0 (conflito flash SPI WROOM)
-constexpr int ledCountRing       = 13;
-constexpr uint8_t ledBrightness  = 150;
-
-constexpr int servoMinPulseUs = 500;
-constexpr int servoMaxPulseUs = 2500;
-
-// ---- Tuning -----------------------------------------------------------------
-constexpr int   deadZone     = 50;
-constexpr float maxAngle     = 135.0f;
-constexpr float minAngle     = 45.0f;
-constexpr float speedFactor  = 0.05f;
-constexpr float smoothTime   = 0.35f;
-
-// ---- Cadencias das tasks ----------------------------------------------------
-constexpr uint32_t inputTickMs  = 20;   // 50 Hz gamepad + fan-out
-constexpr uint32_t servoTickMs  = 20;   // 50 Hz servos
-constexpr uint32_t ledTickMs    = 16;   // ~60 Hz LEDs
-constexpr float    servoDt      = servoTickMs / 1000.0f;
+#include "config.h"
+#include "audio.h"
 
 // ---- Tipos ------------------------------------------------------------------
 enum ControlMode : uint8_t { MODE_ABSOLUTE = 0, MODE_INCREMENTAL = 1 };
 enum LedMode     : uint8_t { LED_OFF = 0, LED_FIRE = 1, LED_RED = 2, LED_STATIC = 3 };
 
 enum EventType : uint8_t {
-  EVT_STICK,          // a=axisX, b=axisY
-  EVT_BUTTON_PRESS,   // a=button id (0=A, 1=B, 2=X, 3=Y)
-  EVT_MODE_TOGGLE,    // sem params (toggle MODE_ABSOLUTE <-> MODE_INCREMENTAL)
-  EVT_LED_CYCLE,      // sem params (cicla OFF->FIRE->RED->STATIC->OFF)
+  EVT_STICK,          // a=axisX, b=axisY -> servoStickQueue
+  EVT_BUTTON_PRESS,   // a=button id (0..3 para A/B/X/Y) -> ledEventQueue
+  EVT_MODE_TOGGLE,    // -> servoControlQueue
+  EVT_LED_CYCLE,      // -> ledEventQueue
+  EVT_PLAY_TRACK,     // a=track (1..N) -> audioEventQueue
+  EVT_PLAY_LOOP,      // a=track (1..N) -> audioEventQueue
+  EVT_STOP_AUDIO,     // -> audioEventQueue
+  EVT_SET_VOLUME,     // a=volume (0..30) -> audioEventQueue
 };
 
 struct Event {
@@ -59,14 +42,14 @@ struct Event {
   int32_t   b;
 };
 
-// Estado partilhado (updated by tasks, read by loopTask para 'c' command).
-// Enums sao byte-sized; volatile e suficiente no ESP32.
 struct SharedState {
   volatile float       angleV;
   volatile float       angleH;
   volatile ControlMode controlMode;
   volatile LedMode     ledMode;
-} sharedState = { 90.0f, 90.0f, MODE_ABSOLUTE, LED_FIRE };
+  volatile uint8_t     volume;
+  volatile bool        audioReady;
+} sharedState = { 90.0f, 90.0f, MODE_ABSOLUTE, LED_FIRE, audioDefaultVolume, false };
 
 // ---- Globais ----------------------------------------------------------------
 Servo servoVertical;
@@ -77,12 +60,40 @@ Adafruit_NeoPixel stripCenter(1, ledPinCenter, NEO_GRB + NEO_KHZ800);
 
 ControllerPtr myControllers[BP32_MAX_GAMEPADS];
 
-// Duas queues separadas para o servoTask evitam o bug em que MODE_TOGGLE era
-// perdido pelo overwrite. Stick queue e depth-1 overwrite (so o valor mais
-// recente interessa); control queue e FIFO depth 4 para eventos discretos.
-QueueHandle_t servoStickQueue;   // profundidade 1, overwrite
-QueueHandle_t servoControlQueue; // profundidade 4, FIFO
-QueueHandle_t ledEventQueue;     // profundidade 8, FIFO
+QueueHandle_t servoStickQueue;
+QueueHandle_t servoControlQueue;
+QueueHandle_t ledEventQueue;
+QueueHandle_t audioEventQueue;
+
+// ---- Mapeamento de botoes ---------------------------------------------------
+// Ordem consistente com o buttons[] em inputTask:
+//   0..3   A, B, X, Y
+//   4..7   D-Pad Up, Down, Left, Right
+//   8..9   L1 (modifier), R1
+//   10..11 L2, R2
+//   12..13 Select, Start
+//   14..15 L3 (thumbL), R3 (thumbR)
+constexpr int BTN_COUNT = 16;
+constexpr int BTN_L1    = 8;   // modifier
+
+// Tracks associados ao "direct-fire" (indice do botao -> track no SD).
+// track = 0 significa sem binding directo (A/B/X/Y sao especiais).
+// Baseia-se em docs/reference/wiring-ascii.txt.
+struct AudioBinding {
+  uint16_t track;
+  bool     loop;
+};
+static const AudioBinding directBindings[BTN_COUNT] = {
+  {0, false}, {0, false}, {0, false}, {0, false},  // 0..3 A/B/X/Y (via modifier)
+  {5, false}, {6, false}, {7, false}, {8, false},  // 4..7 D-Pad U/D/L/R
+  {0, false},                                       // 8  L1 = modifier
+  {10, false},                                      // 9  R1 = Confirmacao
+  {11, false}, {12, false},                         // 10..11 L2=Erro, R2=Sucesso
+  {13, false}, {14, false},                         // 12..13 Select=Startup, Start=Shutdown
+  {15, true},  {16, true},                          // 14..15 L3=Combate loop, R3=Patrulha loop
+};
+// L1 + A/B/X/Y toca tracks 1..4 (Beep Curto/Longo/R2D2 Feliz/Triste).
+constexpr uint16_t abxyModifiedTracks[4] = { 1, 2, 3, 4 };
 
 // -----------------------------------------------------------------------------
 // SmoothDamp criticamente amortecido (Game Programming Gems 4).
@@ -96,10 +107,6 @@ static float smoothDamp(float current, float target, float& vel, float smoothT, 
   return target + (change + temp) * exp_;
 }
 
-// Dead zone e inclusiva: |stick| <= deadZone conta como zona morta.
-// (v2.3.1 usava <, mas stickToAngle dava centro por coincidencia algebrica e
-// stickToVelocity dava um degrau de ~2 graus/s exactamente no deadZone. Agora
-// ambos zero-em na fronteira.)
 static float stickToAngle(int stick) {
   float center = (maxAngle + minAngle) * 0.5f;
   if (abs(stick) <= deadZone) return center;
@@ -117,8 +124,7 @@ static float stickToVelocity(int stick) {
 }
 
 // -----------------------------------------------------------------------------
-// Bluepad32 callbacks (rodam no contexto do inputTask, dado que so ai chamamos
-// BP32.update()).
+// Bluepad32 callbacks
 void onConnectedController(ControllerPtr ctl) {
   for (int i = 0; i < BP32_MAX_GAMEPADS; i++) {
     if (myControllers[i] == nullptr) {
@@ -131,8 +137,6 @@ void onConnectedController(ControllerPtr ctl) {
   Serial.println("Slots de controle cheios; nova conexao ignorada.");
 }
 
-// Flag sinalizada pelos callbacks; inputTask limpa prevBtn na sua proxima
-// iteracao para nao arrastar estado entre controllers.
 static volatile bool controllerStateStale = false;
 
 void onDisconnectedController(ControllerPtr ctl) {
@@ -147,17 +151,15 @@ void onDisconnectedController(ControllerPtr ctl) {
 }
 
 // =============================================================================
-// inputTask - le gamepad, faz edge detection, publica eventos
+// inputTask - le gamepad, edge detection, publica eventos
 // =============================================================================
 void inputTask(void*) {
   TickType_t wake = xTaskGetTickCount();
-  bool prevBtn[4] = { false, false, false, false };
+  bool prevBtn[BTN_COUNT] = { false };
 
   for (;;) {
-    // Se um controller desconectou desde o ultimo tick, apaga edges pendentes
-    // para nao arrastar estado entre pareamentos.
     if (controllerStateStale) {
-      for (int j = 0; j < 4; j++) prevBtn[j] = false;
+      for (int j = 0; j < BTN_COUNT; j++) prevBtn[j] = false;
       controllerStateStale = false;
     }
 
@@ -166,27 +168,58 @@ void inputTask(void*) {
         ControllerPtr ctl = myControllers[i];
         if (!ctl || !ctl->isConnected() || !ctl->hasData()) continue;
 
-        // Sticks -> servoStickQueue (overwrite: so o valor mais recente interessa)
+        // Sticks
         Event stickEvt = { EVT_STICK, ctl->axisX(), ctl->axisY() };
         xQueueOverwrite(servoStickQueue, &stickEvt);
 
-        // Botoes A/B/X/Y -> ledEventQueue (edge de subida)
-        bool btn[4] = { ctl->a(), ctl->b(), ctl->x(), ctl->y() };
-        for (int j = 0; j < 4; j++) {
-          if (btn[j] && !prevBtn[j]) {
-            Event btnEvt = { EVT_BUTTON_PRESS, j, 0 };
-            xQueueSend(ledEventQueue, &btnEvt, 0);
+        // Botoes
+        uint8_t dp = ctl->dpad();
+        bool buttons[BTN_COUNT] = {
+          ctl->a(), ctl->b(), ctl->x(), ctl->y(),           // 0..3
+          (bool)(dp & 0x01), (bool)(dp & 0x02),             // 4..5 up, down
+          (bool)(dp & 0x08), (bool)(dp & 0x04),             // 6..7 left, right
+          ctl->l1(), ctl->r1(),                             // 8..9
+          ctl->l2() > 0, ctl->r2() > 0,                     // 10..11 (triggers analogicos)
+          ctl->miscBack(), ctl->miscHome(),                 // 12..13
+          ctl->thumbL(), ctl->thumbR(),                     // 14..15
+        };
+
+        bool l1Held = buttons[BTN_L1];
+
+        for (int j = 0; j < BTN_COUNT; j++) {
+          bool edge = buttons[j] && !prevBtn[j];
+          prevBtn[j] = buttons[j];
+          if (!edge) continue;
+
+          if (j < 4) {
+            // A/B/X/Y: com L1 = audio, sozinho = LED
+            if (l1Held) {
+              Event evt = { EVT_PLAY_TRACK, (int32_t)abxyModifiedTracks[j], 0 };
+              xQueueSend(audioEventQueue, &evt, 0);
+            } else {
+              Event evt = { EVT_BUTTON_PRESS, j, 0 };
+              xQueueSend(ledEventQueue, &evt, 0);
+            }
+          } else if (j == BTN_L1) {
+            // L1 sozinho nao faz nada (e modifier).
+          } else {
+            // Botoes de audio directos
+            const AudioBinding& b = directBindings[j];
+            if (b.track > 0) {
+              Event evt = {
+                b.loop ? EVT_PLAY_LOOP : EVT_PLAY_TRACK,
+                (int32_t)b.track, 0
+              };
+              xQueueSend(audioEventQueue, &evt, 0);
+            }
           }
-          prevBtn[j] = btn[j];
         }
-        break;  // so o primeiro slot activo pilota
+
+        break;  // primeiro slot activo pilota
       }
     }
 
-    // Fix dead-hand on disconnect: verifica activamente se ha algum controle
-    // conectado, independente de BP32.update() ter dados novos. Se nao ha,
-    // forca stick neutro -> cabeca regressa ao centro (MODE_ABSOLUTE) ou para
-    // (MODE_INCREMENTAL).
+    // Dead-hand on disconnect: se nao ha controle conectado, forca stick=0
     bool anyConnected = false;
     for (int i = 0; i < BP32_MAX_GAMEPADS; i++) {
       if (myControllers[i] && myControllers[i]->isConnected()) {
@@ -204,7 +237,7 @@ void inputTask(void*) {
 }
 
 // =============================================================================
-// servoTask - consome sticks, corre SmoothDamp, escreve servos
+// servoTask
 // =============================================================================
 void servoTask(void*) {
   TickType_t wake = xTaskGetTickCount();
@@ -219,14 +252,12 @@ void servoTask(void*) {
 
   Event evt;
   for (;;) {
-    // Drena stick (depth 1, so o mais recente interessa)
     if (xQueueReceive(servoStickQueue, &evt, 0) == pdTRUE) {
       if (evt.type == EVT_STICK) {
         stickX = evt.a;
         stickY = evt.b;
       }
     }
-    // Drena todos os eventos de controlo (mode toggle etc)
     while (xQueueReceive(servoControlQueue, &evt, 0) == pdTRUE) {
       if (evt.type == EVT_MODE_TOGGLE) {
         mode = (mode == MODE_ABSOLUTE) ? MODE_INCREMENTAL : MODE_ABSOLUTE;
@@ -264,7 +295,7 @@ void servoTask(void*) {
 }
 
 // =============================================================================
-// ledTask - consome eventos de botao, corre state machine de animacao
+// ledTask
 // =============================================================================
 static uint32_t ledLastRingUpdateMs  = 0;
 static uint32_t ledLastPulseUpdateMs = 0;
@@ -386,6 +417,41 @@ void ledTask(void*) {
 }
 
 // =============================================================================
+// audioTask - drena eventos e invoca o AudioController
+// =============================================================================
+void audioTask(void*) {
+  TickType_t wake = xTaskGetTickCount();
+  Event evt;
+  for (;;) {
+    while (xQueueReceive(audioEventQueue, &evt, 0) == pdTRUE) {
+      switch (evt.type) {
+        case EVT_PLAY_TRACK:
+          audio.playTrack((uint16_t)evt.a);
+          Serial.printf("audio: play(%ld)\n", (long)evt.a);
+          break;
+        case EVT_PLAY_LOOP:
+          audio.playLoop((uint16_t)evt.a);
+          Serial.printf("audio: loop(%ld)\n", (long)evt.a);
+          break;
+        case EVT_STOP_AUDIO:
+          audio.stop();
+          Serial.println("audio: stop");
+          break;
+        case EVT_SET_VOLUME: {
+          uint8_t v = audio.setVolume((uint8_t)evt.a);
+          sharedState.volume = v;
+          Serial.printf("audio: volume=%u\n", (unsigned)v);
+          break;
+        }
+        default: break;
+      }
+    }
+    sharedState.audioReady = audio.isReady();
+    vTaskDelayUntil(&wake, pdMS_TO_TICKS(audioTickMs));
+  }
+}
+
+// =============================================================================
 // Serial commands + stats (loopTask)
 // =============================================================================
 void printCpuStats() {
@@ -420,28 +486,81 @@ void printCpuStats() {
 #endif
 }
 
+// Serial:
+//   f          apaga chaves BT
+//   c          imprime estado
+//   m          troca modo servos
+//   l          cicla LED mode
+//   s          stats CPU
+//   +/-        volume +/- audioVolumeStep
+//   .          stop audio
+//   1..9,a..g  toca tracks 1..16 (a=10, b=11, c=12, d=13, e=14, f=15, g=16)
 void handleSerialCommands() {
   if (!Serial.available()) return;
   char c = Serial.read();
   if (c == 'f' || c == 'F') {
+    // 'f' e ambiguo com track 15; interpretamos 'f' minusculo como forgetBT
+    // por historia. Track 15 = 'f' maiusculo? Nao. Vamos com F=forget, f=forget.
+    // Para track 15 usar 'F' seria confuso; deixamos so via botao L3.
     Serial.println("A apagar chaves BT armazenadas...");
     BP32.forgetBluetoothKeys();
     Serial.println("Feito. Poe o controle em modo pareamento.");
-  } else if (c == 'c' || c == 'C') {
+    return;
+  }
+  if (c == 'C' || c == 'c') {
     static const char* ledNames[4] = { "OFF", "FIRE", "RED_PULSE", "STATIC" };
-    Serial.printf("Modo=%s  V=%.1f  H=%.1f  LED=%s\n",
+    Serial.printf("Modo=%s  V=%.1f  H=%.1f  LED=%s  AUDIO=%s  vol=%u\n",
                   sharedState.controlMode == MODE_ABSOLUTE ? "ABSOLUTO" : "INCREMENTAL",
                   sharedState.angleV, sharedState.angleH,
-                  ledNames[sharedState.ledMode]);
-  } else if (c == 'm' || c == 'M') {
+                  ledNames[sharedState.ledMode],
+                  sharedState.audioReady ? "READY" : "OFFLINE",
+                  (unsigned)sharedState.volume);
+    return;
+  }
+  if (c == 'M' || c == 'm') {
     Event evt = { EVT_MODE_TOGGLE, 0, 0 };
     xQueueSend(servoControlQueue, &evt, 0);
-  } else if (c == 's' || c == 'S') {
-    printCpuStats();
-  } else if (c == 'l' || c == 'L') {
+    return;
+  }
+  if (c == 'S' || c == 's') { printCpuStats(); return; }
+  if (c == 'L' || c == 'l') {
     Event evt = { EVT_LED_CYCLE, 0, 0 };
     xQueueSend(ledEventQueue, &evt, 0);
+    return;
   }
+  if (c == '+') {
+    int newVol = (int)sharedState.volume + audioVolumeStep;
+    if (newVol > audioVolumeMax) newVol = audioVolumeMax;
+    Event evt = { EVT_SET_VOLUME, newVol, 0 };
+    xQueueSend(audioEventQueue, &evt, 0);
+    return;
+  }
+  if (c == '-') {
+    int newVol = (int)sharedState.volume - audioVolumeStep;
+    if (newVol < 0) newVol = 0;
+    Event evt = { EVT_SET_VOLUME, newVol, 0 };
+    xQueueSend(audioEventQueue, &evt, 0);
+    return;
+  }
+  if (c == '.') {
+    Event evt = { EVT_STOP_AUDIO, 0, 0 };
+    xQueueSend(audioEventQueue, &evt, 0);
+    return;
+  }
+  // Digitos 1..9 tocam tracks 1..9
+  if (c >= '1' && c <= '9') {
+    Event evt = { EVT_PLAY_TRACK, c - '0', 0 };
+    xQueueSend(audioEventQueue, &evt, 0);
+    return;
+  }
+  // 'A'..'G' (ou 'a'..'g') tocam tracks 10..16 (excepto 'c'/'C', 'f'/'F' que
+  // sao comandos acima). Para 'c'/'f', use os botoes fisicos.
+  if (c == 'A' || c == 'a') { Event e = {EVT_PLAY_TRACK,10,0}; xQueueSend(audioEventQueue,&e,0); return; }
+  if (c == 'B' || c == 'b') { Event e = {EVT_PLAY_TRACK,11,0}; xQueueSend(audioEventQueue,&e,0); return; }
+  if (c == 'D' || c == 'd') { Event e = {EVT_PLAY_TRACK,13,0}; xQueueSend(audioEventQueue,&e,0); return; }
+  if (c == 'E' || c == 'e') { Event e = {EVT_PLAY_TRACK,14,0}; xQueueSend(audioEventQueue,&e,0); return; }
+  if (c == 'G' || c == 'g') { Event e = {EVT_PLAY_TRACK,16,0}; xQueueSend(audioEventQueue,&e,0); return; }
+  // Tracks 12 e 15 acessiveis pelos botoes fisicos (L2 e L3-loop).
 }
 
 // =============================================================================
@@ -465,33 +584,44 @@ void setup() {
   stripCenter.setBrightness(ledBrightness);
   stripCenter.show();
 
-  servoStickQueue   = xQueueCreate(1, sizeof(Event));   // overwrite: so o mais recente
+  // Audio: falha nao aborta o sketch (degradacao graciosa).
+  if (audio.begin()) {
+    Serial.printf("Audio pronto. Volume inicial: %u\n", (unsigned)audio.volume());
+    sharedState.audioReady = true;
+    sharedState.volume     = audio.volume();
+  } else {
+    Serial.printf("Audio OFFLINE: %s\n", audio.lastError());
+    sharedState.audioReady = false;
+  }
+
+  servoStickQueue   = xQueueCreate(1, sizeof(Event));   // overwrite
   servoControlQueue = xQueueCreate(4, sizeof(Event));
   ledEventQueue     = xQueueCreate(8, sizeof(Event));
-  if (!servoStickQueue || !servoControlQueue || !ledEventQueue) {
+  audioEventQueue   = xQueueCreate(8, sizeof(Event));
+  if (!servoStickQueue || !servoControlQueue || !ledEventQueue || !audioEventQueue) {
     Serial.println("ERRO: falha a criar queues; heap insuficiente. Halted.");
     while (true) delay(1000);
   }
 
-  // Todas as tasks no Core 1; Core 0 fica com o stack BT do Bluepad32.
-  // NOTA: xTaskCreatePinnedToCore devolve pdPASS (1) ou -1 em falha; um AND
-  // bit-a-bit nao os distingue (-1 tem todos os bits a 1). Comparar cada
-  // retorno explicitamente com pdPASS.
   BaseType_t r1 = xTaskCreatePinnedToCore(inputTask, "inputTask", 4096, nullptr, 3, nullptr, 1);
   BaseType_t r2 = xTaskCreatePinnedToCore(servoTask, "servoTask", 4096, nullptr, 3, nullptr, 1);
   BaseType_t r3 = xTaskCreatePinnedToCore(ledTask,   "ledTask",   4096, nullptr, 2, nullptr, 1);
-  if (r1 != pdPASS || r2 != pdPASS || r3 != pdPASS) {
-    Serial.printf("ERRO: falha a criar tasks (input=%ld servo=%ld led=%ld). Halted.\n",
-                  (long)r1, (long)r2, (long)r3);
+  BaseType_t r4 = xTaskCreatePinnedToCore(audioTask, "audioTask", 4096, nullptr, 2, nullptr, 1);
+  if (r1 != pdPASS || r2 != pdPASS || r3 != pdPASS || r4 != pdPASS) {
+    Serial.printf("ERRO: falha a criar tasks (input=%ld servo=%ld led=%ld audio=%ld). Halted.\n",
+                  (long)r1, (long)r2, (long)r3, (long)r4);
     while (true) delay(1000);
   }
 
-  Serial.println("PitDroid v2.3.3 pronto. Aguardando controle BT...");
-  Serial.println("Serial: 'f' BT, 'c' estado, 'm' modo servos, 'l' cicla LED, 's' stats");
-  Serial.println("Botoes: A=OFF  B=FIRE  X=RED_PULSE  Y=STATIC_GREEN");
+  Serial.println("PitDroid v2.4.0 pronto. Aguardando controle BT...");
+  Serial.println("Serial: 'f' BT, 'c' estado, 'm' modo servos, 'l' LED cycle, 's' stats");
+  Serial.println("Audio Serial: '1'..'9','a','b','d','e','g' tocam tracks; '.' stop; '+/-' volume");
+  Serial.println("Botoes LED: A=OFF  B=FIRE  X=RED_PULSE  Y=STATIC_GREEN");
+  Serial.println("Botoes Audio: L1+A/B/X/Y=tracks 1-4; D-Pad=5-8; R1=10; L2=11; R2=12;");
+  Serial.println("              Select=13; Start=14; L3=loop 15; R3=loop 16");
 }
 
 void loop() {
   handleSerialCommands();
-  delay(50);   // loopTask prio 1; cede aos workers.
+  delay(50);
 }

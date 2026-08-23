@@ -2,7 +2,7 @@
 
 Controle de 2 servos (eixo X e Y) da cabeça do PitDroid via gamepad Bluetooth, rodando em ESP32.
 
-**Versão atual: 2.3.3** (ver [CHANGELOG.md](CHANGELOG.md)). Terceira ronda de code review não encontrou bugs funcionais novos; suite de testes expandida de 41 para 71 testes cobrindo matemática dos efeitos LED (fire trail, pulse breathing, cycling), invariantes do SmoothDamp (determinismo, bounds, robustez a inputs extremos) e comportamento de boot.
+**Versão atual: 2.4.0** (ver [CHANGELOG.md](CHANGELOG.md)). Adiciona **áudio via DFPlayer Mini** com padrão modular (`audio.h`/`audio.cpp`, `config.h`). Novo `audioTask` FreeRTOS e mapeamento completo de 16 botões (L1 modifier + D-Pad + auxiliares). Degradação graciosa se hardware de áudio não estiver ligado. Requer nova biblioteca `DFRobotDFPlayerMini`.
 
 A **2.0.0** (base desta série) tem alterações **breaking** face à 1.x: migrou para a API nova do Bluepad32 (≥ 4.0), o ficheiro `.ino` foi renomeado, e `forgetBluetoothKeys()` deixou de ser chamado no boot. Se vinhas da 1.x, atualiza o core Bluepad32 no Boards Manager antes de compilar.
 
@@ -58,6 +58,7 @@ Instala:
 |---|---|---|
 | **ESP32Servo** | Kevin Harrington / John K. Bennett | v1.0.0 |
 | **Adafruit NeoPixel** | Adafruit | v2.2.0 |
+| **DFRobotDFPlayerMini** | DFRobot | v2.4.0 |
 
 ---
 
@@ -78,7 +79,7 @@ Para descobrir a porta: liga o ESP32 e vê qual COM aparece em `Tools → Port`.
 
 ## 5. Conexão
 
-### Pinos activos (v2.2.1)
+### Pinos activos (v2.4.0)
 
 | Componente | Pino ESP32 |
 |---|---|
@@ -86,13 +87,8 @@ Para descobrir a porta: liga o ESP32 e vê qual COM aparece em `Tools → Port`.
 | Servo Horizontal (eixo X) | GPIO 22 |
 | NeoPixel anel do olho (13 LEDs) | GPIO 4 |
 | NeoPixel centro do olho (1 LED) | GPIO 5 |
-
-### Pinos reservados para funcionalidades planeadas
-
-| Componente | Pino ESP32 | Estado |
-|---|---|---|
-| DFPlayer Mini TX | GPIO 17 | futuro |
-| DFPlayer Mini RX | GPIO 16 | futuro |
+| DFPlayer Mini TX (via 1kΩ ao RX do DFP) | GPIO 17 |
+| DFPlayer Mini RX (ao TX do DFP) | GPIO 16 |
 
 > **Nota histórica**: os diagramas originais em [`docs/reference/hardware-pinout.md`](docs/reference/hardware-pinout.md) usam GPIO 7 para o LED central. Isso conflita com a flash SPI em módulos ESP32-WROOM-32 comuns e a v2.2.1 mudou o default para GPIO 5. Se o teu hardware físico já está soldado a GPIO 7 e usas um módulo em que 7 é utilizável (ex.: ESP32-PICO), edita `ledPinCenter` no sketch de volta para `7`.
 
@@ -137,19 +133,48 @@ O Bluepad32 suporta PS4, PS5, Xbox, Nintendo Switch Pro e genéricos BT.
 | Tecla | Ação |
 |---|---|
 | `f` | Apaga chaves BT armazenadas; obriga a novo pareamento. |
-| `c` | Imprime o modo activo, ângulos actuais e modo de LED. |
+| `c` | Estado: modo servos, ângulos, LED activo, áudio ready + volume. |
 | `m` | Alterna entre `MODE_ABSOLUTE` (Bottango-like, default) e `MODE_INCREMENTAL`. |
 | `s` | Imprime estatísticas de CPU por task, stack watermark e heap livre. |
 | `l` | Cicla o modo de LED (`OFF` → `FIRE` → `RED_PULSE` → `STATIC` → ...). |
+| `1`..`9`, `a`, `b`, `d`, `e`, `g` | Toca tracks 1..16 (áudio bench-test sem gamepad). |
+| `.` | Stop áudio. |
+| `+` / `-` | Volume ±2 (clampado a 0..30). |
 
-### Botões do gamepad (v2.2.0+)
+### Botões do gamepad (v2.4.0)
 
+**LED (sem modifier):**
 | Botão | Modo de LED |
 |---|---|
 | `A` | `OFF` (apagado) |
 | `B` | `FIRE` (anel de fogo + pulse laranja no centro) — default ao arrancar |
 | `X` | `RED_PULSE` (pulse vermelho em todos, modo alerta) |
 | `Y` | `STATIC` (verde estático) |
+
+**Áudio — `L1` como modifier:**
+| Combinação | Track | Descrição |
+|---|---|---|
+| `L1` + `A` | 1 | Beep Curto |
+| `L1` + `B` | 2 | Beep Longo |
+| `L1` + `X` | 3 | R2D2 Feliz |
+| `L1` + `Y` | 4 | R2D2 Triste |
+
+**Áudio — direct-fire (sem modifier):**
+| Botão | Track | Descrição |
+|---|---|---|
+| `D-Pad Up` | 5 | Movimento Up |
+| `D-Pad Down` | 6 | Movimento Down |
+| `D-Pad Left` | 7 | Movimento Left |
+| `D-Pad Right` | 8 | Movimento Right |
+| `R1` | 10 | Confirmação |
+| `L2` | 11 | Erro |
+| `R2` | 12 | Sucesso |
+| `Select` | 13 | Startup |
+| `Start` | 14 | Shutdown |
+| `L3` (thumb esq.) | 15 (loop) | Modo Combate |
+| `R3` (thumb dir.) | 16 (loop) | Modo Patrulha |
+
+Ficheiros no cartão SD em `/mp3/` como `0001.mp3` ... `0016.mp3`. Ver [`docs/reference/wiring-ascii.txt`](docs/reference/wiring-ascii.txt) para a estrutura completa.
 
 ### Modos de controlo (v2.1.0+)
 
