@@ -1,17 +1,2 @@
-# Arduino build output
-build/
-*.hex
-*.elf
-*.bin
-*.map
-
-# Arduino IDE temp files
-*.bak
-*.orig
-
-# VS Code
-.vscode/
-
-# Windows
-Thumbs.db
-desktop.ini
+__pycache__/
+*.pyc
