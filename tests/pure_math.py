@@ -64,3 +64,52 @@ def stick_to_velocity(stick):
     normalized = stick / 512.0
     eased = normalized * abs(normalized)
     return eased * (MAX_ANGLE - MIN_ANGLE) * SPEED_FACTOR * (1000.0 / SERVO_TICK_MS)
+
+
+# ---- Portagem da matematica dos efeitos LED ---------------------------------
+LED_COUNT_RING = 13
+
+
+def fire_trail_indices(current_idx, ring_count=LED_COUNT_RING):
+    """Devolve [(idx, (r,g,b)), ...] para o pixel principal + 2 trails.
+    Espelha o loop do ledEffectFire."""
+    result = [(current_idx, (255, 100, 0))]
+    for i in (1, 2):
+        trail = (current_idx - i + ring_count) % ring_count
+        r = 255 // (i + 1)
+        g = 100 // (i + 1)
+        result.append((trail, (r, g, 0)))
+    return result
+
+
+def fire_advance(current_idx, ring_count=LED_COUNT_RING):
+    """Proximo indice do fire ring."""
+    return (current_idx + 1) % ring_count
+
+
+def pulse_step(brightness, increasing, delta, brightness_max=255, brightness_min=0):
+    """Um passo do pulse (breathing) com clamping. Devolve (new_brightness, new_increasing).
+    Espelha o if/else no ledEffectFire (delta=5) e ledEffectRedPulse (delta=3)."""
+    if increasing:
+        brightness += delta
+        if brightness >= brightness_max:
+            return brightness_max, False
+        return brightness, True
+    else:
+        brightness -= delta
+        if brightness <= brightness_min:
+            return brightness_min, True
+        return brightness, False
+
+
+def next_led_mode(current, num_modes=4):
+    """Cicla ao proximo modo. Espelha `(mode + 1) % 4`."""
+    return (current + 1) % num_modes
+
+
+def orange_pulse_color(brightness):
+    """Modulacao de laranja (FF4500 = 255, 69, 0) pela brilho.
+    Espelha o calculo em ledEffectFire para o LED central."""
+    r = (255 * brightness) // 255
+    g = (69 * brightness) // 255
+    return (r, g, 0)

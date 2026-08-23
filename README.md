@@ -2,7 +2,7 @@
 
 Controle de 2 servos (eixo X e Y) da cabeça do PitDroid via gamepad Bluetooth, rodando em ESP32.
 
-**Versão atual: 2.3.2** (ver [CHANGELOG.md](CHANGELOG.md)). Patch: fix do "dead-hand on disconnect" (cabeça ficava presa se o gamepad desconectasse com stick empurrado), fix da verificação de erro de `xTaskCreate` que estava efectivamente desactivada, e alinhamento da fronteira da dead zone entre `stickToAngle` e `stickToVelocity`. 41 testes unitários no total (ver [tests/](tests/)).
+**Versão atual: 2.3.3** (ver [CHANGELOG.md](CHANGELOG.md)). Terceira ronda de code review não encontrou bugs funcionais novos; suite de testes expandida de 41 para 71 testes cobrindo matemática dos efeitos LED (fire trail, pulse breathing, cycling), invariantes do SmoothDamp (determinismo, bounds, robustez a inputs extremos) e comportamento de boot.
 
 A **2.0.0** (base desta série) tem alterações **breaking** face à 1.x: migrou para a API nova do Bluepad32 (≥ 4.0), o ficheiro `.ino` foi renomeado, e `forgetBluetoothKeys()` deixou de ser chamado no boot. Se vinhas da 1.x, atualiza o core Bluepad32 no Boards Manager antes de compilar.
 

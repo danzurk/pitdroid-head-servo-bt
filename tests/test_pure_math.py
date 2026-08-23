@@ -365,5 +365,75 @@ class TestDeadHandRecoveryScenario(unittest.TestCase):
         self.assertAlmostEqual(vel, 0.0, places=2)
 
 
+class TestSmoothDampInvariants(unittest.TestCase):
+    """Propriedades matematicas que devem ser sempre verdadeiras."""
+
+    def test_deterministic(self):
+        # Mesmo input deve dar mesmo output
+        c1, v1 = smooth_damp(10.0, 100.0, 5.0)
+        c2, v2 = smooth_damp(10.0, 100.0, 5.0)
+        self.assertEqual(c1, c2)
+        self.assertEqual(v1, v2)
+
+    def test_velocity_bounded_during_convergence(self):
+        # Convergindo de 0 para 100, a velocidade nao deve nunca ultrapassar
+        # um valor razoavel (proporcional a distancia / smoothTime).
+        current, vel = 0.0, 0.0
+        max_vel = 0.0
+        for _ in range(100):
+            current, vel = smooth_damp(current, 100.0, vel)
+            max_vel = max(max_vel, abs(vel))
+        # Bound teorico para critically damped: v_max ~ 0.74 * distance / smoothTime
+        theoretical_bound = 100.0 / SMOOTH_TIME  # limite generoso
+        self.assertLess(max_vel, theoretical_bound)
+
+    def test_no_nan_with_extreme_inputs(self):
+        # Combinacoes extremas nao devem produzir NaN
+        cases = [
+            (0.0, 0.0, 0.0),          # tudo zero
+            (1e6, -1e6, 1e6),         # valores grandes
+            (0.0, 1e-6, 0.0),         # alvo minusculo
+            (1.0, 1.0, 0.0),          # ja no alvo
+        ]
+        for current, target, vel in cases:
+            c, v = smooth_damp(current, target, vel)
+            self.assertFalse(math.isnan(c), f"NaN em ({current},{target},{vel})")
+            self.assertFalse(math.isnan(v), f"NaN vel em ({current},{target},{vel})")
+            self.assertFalse(math.isinf(c), f"Inf em ({current},{target},{vel})")
+
+    def test_vel_output_matches_state_transition(self):
+        # Se corres duas vezes com vel actualizada, o segundo passo continua
+        # a trajectoria (nao reseta).
+        c1, v1 = smooth_damp(0.0, 100.0, 0.0)
+        c2, v2 = smooth_damp(c1, 100.0, v1)
+        # c2 deve estar entre c1 e 100 (convergindo)
+        self.assertGreater(c2, c1)
+        self.assertLess(c2, 100.0)
+
+
+class TestBootBehavior(unittest.TestCase):
+    """Cenarios de boot: nenhum stick, nenhum controle, estado inicial."""
+
+    def test_no_stick_input_holds_center(self):
+        # Boot: stickX=0, stickY=0, angle=90. Sem input, cabeca fica em 90.
+        angle = 90.0
+        vel = 0.0
+        target = stick_to_angle(0)
+        for _ in range(100):
+            angle, vel = smooth_damp(angle, target, vel)
+        self.assertEqual(angle, 90.0)  # exactamente, sem drift
+        self.assertEqual(vel, 0.0)
+
+    def test_dead_hand_recovery_matches_boot_behavior(self):
+        # Depois de disconnect, inputTask forca stick=(0,0). Deve comportar-se
+        # como boot inicial: convergir para 90 e parar la.
+        angle = 130.0  # onde ficou preso
+        vel = 0.0      # SmoothDamp interno; nao a velocidade fisica do servo
+        for _ in range(300):
+            angle, vel = smooth_damp(angle, stick_to_angle(0), vel)
+        self.assertAlmostEqual(angle, 90.0, places=2)
+        self.assertAlmostEqual(vel, 0.0, places=2)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

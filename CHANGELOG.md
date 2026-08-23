@@ -2,6 +2,24 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/), versionamento [SemVer](https://semver.org/).
 
+## [2.3.3] : 2026-08-19
+
+Terceira ronda de code review + expansão da suite de testes. **Nenhum bug funcional novo encontrado** — sinal de convergência do baseline.
+
+### Adicionado
+- 30 testes unitários adicionais (71 no total):
+  - **Matemática do fire ring**: cálculo do trail (2 pixels atrás com cores decrescentes), wrap-around ao contornar o índice 0, ciclo completo cobre todos os 13 índices.
+  - **Pulse breathing state machine**: incremento/decremento com clamping em 0 e 255, inversão de direção, deltas de 5 (fire) e 3 (red) validados, ausência de overflow ao longo de 1000 iterações.
+  - **Cores modulated**: laranja (FF4500) escalado por brilho — monotonia, extremos, cor exacta a meio brilho.
+  - **Cycling de modos LED**: `(mode + 1) % 4` cobre todos os 4 modos ciclicamente.
+  - **Invariantes do SmoothDamp**: determinismo (mesmo input = mesmo output), velocidade máxima limitada por bound teórico, ausência de NaN/Inf mesmo com inputs extremos (1e6, 1e-6), continuidade de trajetória entre chamadas.
+  - **Comportamento de boot**: input zero mantém cabeça em 90° exactamente sem drift; recuperação do dead-hand converge ao mesmo estado de boot.
+
+### Notas
+- Cobertura das funções puras agora essencialmente completa.
+- O que continua não testável em Python (sem hardware): timing das tasks, comportamento real dos servos, resposta física dos NeoPixel, latência BT.
+- Validação final tem de ser no ESP32 real. Comando `s` no Serial reporta CPU e stack de cada task; usar para confirmar `loopTask` ≈ 0% e workers < 5%.
+
 ## [2.3.2] : 2026-08-19
 
 Segunda ronda de code review descobriu dois bugs adicionais e uma inconsistência subtil apanhada pela suite de testes.

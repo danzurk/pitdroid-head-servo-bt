@@ -1,4 +1,4 @@
-// PitDroid Head v2.3.2
+// PitDroid Head v2.3.3
 // Controle de servos + LEDs NeoPixel dos olhos do PitDroid via gamepad BT em ESP32.
 // Requer: ESP32Servo + Bluepad32 >= 4.0 + Adafruit_NeoPixel
 //
@@ -486,7 +486,7 @@ void setup() {
     while (true) delay(1000);
   }
 
-  Serial.println("PitDroid v2.3.2 pronto. Aguardando controle BT...");
+  Serial.println("PitDroid v2.3.3 pronto. Aguardando controle BT...");
   Serial.println("Serial: 'f' BT, 'c' estado, 'm' modo servos, 'l' cicla LED, 's' stats");
   Serial.println("Botoes: A=OFF  B=FIRE  X=RED_PULSE  Y=STATIC_GREEN");
 }
